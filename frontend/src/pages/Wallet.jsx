@@ -1,23 +1,37 @@
+// frontend/src/pages/Wallet.jsx
+
 import React, { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
+import { Download, Lock } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import {
-  ArrowLeft, Wallet as WalletIcon, ArrowUp, ArrowDown, Download,
-  Shield, CreditCard, CheckCircle, Clock, AlertCircle, Lock, Unlock,
-  RefreshCw, Plus, Star
-} from 'lucide-react'
+import { useToast } from '../components/common/Toast'
 import walletService from '../services/walletServices'
 import { api } from '../services/api'
-import LoadingSpinner from '../components/common/LoadingSpinner'
 import BankAccountModal from '../components/Wallet/BankAccountModal'
+import TransactionList from '../components/Wallet/TransactionList'
+import Button from '../components/ui/Button'
+import Input, { Select, RadioList } from '../components/ui/Input'
+import Modal from '../components/ui/Modal'
+import Tabs from '../components/ui/Tabs'
+import { Page, PageHeader, Section, Split, Stats, TextLink } from '../components/ui/Page'
+import { PageSkeleton, ErrorState, EmptyState, Notice } from '../components/ui/States'
+import { naira, shortDate } from '../utils/format'
 
 const PAYSTACK_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY || ''
 
-const FILTERS = ['all', 'contribution', 'payout', 'withdrawal']
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'contribution', label: 'Contributions' },
+  { id: 'payout', label: 'Payouts' },
+  { id: 'withdrawal', label: 'Withdrawals' },
+]
+
+const bankOption = (acc) => `${acc.bankName}, ending ${acc.accountNumber.slice(-4)}`
 
 export default function Wallet() {
-  const navigate = useNavigate()
   const { user } = useAuth()
+  const toast = useToast()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   // ── Data state ──────────────────────────────────────────────────────────────
   const [walletData, setWalletData] = useState(null)
@@ -83,6 +97,15 @@ export default function Wallet() {
 
   useEffect(() => { loadAll() }, [loadAll])
 
+  // Links such as /wallet?open=add go straight to that form
+  useEffect(() => {
+    const target = searchParams.get('open')
+    if (!target) return
+    if (target === 'add') setShowFundModal(true)
+    if (target === 'withdraw') setShowWithdrawModal(true)
+    setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams])
+
   // ── Filtered transactions ───────────────────────────────────────────────────
   const filteredTx = transactions.filter(
     t => activeFilter === 'all' || t.type === activeFilter
@@ -95,7 +118,7 @@ export default function Wallet() {
     if (!withdrawForm.bankAccountId) { setWithdrawError('Select a bank account'); return }
     if (!amount || amount <= 0) { setWithdrawError('Enter a valid amount'); return }
     if (walletData && amount > walletData.availableBalance) {
-      setWithdrawError(`Amount exceeds available balance (₦${walletData.availableBalance.toLocaleString()})`)
+      setWithdrawError(`You have ${naira(walletData.availableBalance)} available. Enter that amount or less.`)
       return
     }
     try {
@@ -127,7 +150,7 @@ export default function Wallet() {
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
     } catch (err) {
-      alert(err.message || 'Export failed')
+      toast.error(err.message || 'Export failed')
     }
   }
 
@@ -168,7 +191,7 @@ export default function Wallet() {
           await loadAll()
           setFundAmount('')
         } catch (err) {
-          alert(err.message || 'Verification failed. Reference: ' + (response.reference || ref))
+          toast.error(err.message || 'Verification failed. Reference: ' + (response.reference || ref))
         } finally {
           setFunding(false)
         }
@@ -204,466 +227,297 @@ export default function Wallet() {
       await walletService.unlock(lockId)
       await loadAll()
     } catch (err) {
-      alert(err.message || 'Failed to unlock')
+      toast.error(err.message || 'Failed to unlock')
     } finally {
       setUnlockingId(null)
     }
   }
 
-  // ── Helpers ─────────────────────────────────────────────────────────────────
-  const getStatusIcon = (status) => {
-    if (status === 'completed') return <CheckCircle className="w-4 h-4 text-green-500" />
-    if (status === 'pending') return <Clock className="w-4 h-4 text-yellow-500" />
-    return <AlertCircle className="w-4 h-4 text-red-500" />
+  const handleSetPrimary = async (accountId) => {
+    try {
+      await walletService.setPrimaryBankAccount(accountId)
+      await loadAll()
+    } catch (err) {
+      toast.error(err.message || 'Failed to change the primary account')
+    }
   }
 
-  const txColor = (type) => {
-    if (type === 'payout' || type === 'fund_wallet' || type === 'unlock') return 'text-green-600'
-    return 'text-red-600'
-  }
+  if (loading && !walletData) return <PageSkeleton label="Loading your wallet" />
+  if (error) return <ErrorState title="Your wallet didn’t load" message={error} onRetry={loadAll} />
 
-  const txSign = (type) => (type === 'payout' || type === 'fund_wallet' || type === 'unlock') ? '+' : '-'
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-deepBlue-50 flex items-center justify-center">
-        <LoadingSpinner size="lg" text="Loading wallet..." />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-deepBlue-50 flex items-center justify-center">
-        <div className="text-center">
-          <AlertCircle className="w-10 h-10 text-red-500 mx-auto mb-3" />
-          <p className="text-red-600 mb-3">{error}</p>
-          <button onClick={loadAll} className="flex items-center gap-2 mx-auto bg-deepBlue-600 text-white px-4 py-2 rounded-lg">
-            <RefreshCw className="w-4 h-4" /> Retry
-          </button>
-        </div>
-      </div>
-    )
-  }
+  const available = walletData?.availableBalance ?? 0
+  const today = new Date().toISOString().split('T')[0]
 
   return (
-    <div className="min-h-screen bg-deepBlue-50">
+    <Page>
+      <PageHeader title="Wallet" />
+
+      <Split
+        main={
+          <>
+            <section aria-label="Balance">
+              <p className="text-ink-soft">Available to use</p>
+              <p className="text-[40px] leading-tight font-bold text-ink">{naira(available)}</p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Button onClick={() => setShowFundModal(true)} busy={funding}>{funding ? 'Waiting for payment' : 'Add money'}</Button>
+                <Button variant="secondary" onClick={() => setShowWithdrawModal(true)}>Withdraw</Button>
+                <Button variant="secondary" onClick={() => setShowLockModal(true)}>Lock money</Button>
+              </div>
+              <Stats className="mt-7" items={[
+                ['Total balance', naira(walletData?.totalBalance)],
+                ['Locked', naira(walletData?.lockedBalance)],
+                ['Contributed so far', naira(walletData?.totalContributions)],
+                ['Collected so far', naira(walletData?.totalPayouts)],
+              ]} />
+            </section>
+
+            <Section
+              title="Transactions"
+              action={transactions.length > 0 && <Button size="sm" variant="quiet" icon={Download} onClick={handleExport} className="-mr-3">Export CSV</Button>}
+            >
+              {transactions.length === 0 ? (
+                <EmptyState title="No transactions yet" actions={<Button onClick={() => setShowFundModal(true)}>Add money</Button>}>
+                  Add money to your wallet so your contributions are ready when they fall due.
+                </EmptyState>
+              ) : (
+                <>
+                  <Tabs label="Filter transactions" tabs={FILTERS} value={activeFilter} onChange={setActiveFilter} />
+                  {filteredTx.length === 0
+                    ? <p className="py-5 text-ink-soft">No {FILTERS.find((f) => f.id === activeFilter).label.toLowerCase()} yet.</p>
+                    : <TransactionList transactions={filteredTx} byMonth />}
+                </>
+              )}
+            </Section>
+          </>
+        }
+        side={
+          <>
+            <Section title="Bank accounts" action={<TextLink onClick={() => setShowAddBankModal(true)}>Add account</TextLink>}>
+              {bankAccounts.length === 0 ? (
+                <p className="py-3 border-t border-line text-ink-soft">Add a bank account so you can withdraw your money.</p>
+              ) : (
+                <ul className="border-t border-line">
+                  {bankAccounts.map((acc) => (
+                    <li key={acc._id} className="py-3 border-b border-line">
+                      <p className="font-semibold text-ink">{acc.bankName}</p>
+                      <p className="text-sm text-ink-soft">{acc.accountName}, ending {acc.accountNumber.slice(-4)}</p>
+                      {acc.isPrimary
+                        ? <p className="mt-0.5 text-sm font-semibold text-ink">Primary account</p>
+                        : <TextLink className="mt-0.5" onClick={() => handleSetPrimary(acc._id)}>Make primary</TextLink>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+
+            <Section title="Locked money" action={locks.length > 0 && <TextLink onClick={() => setShowLockModal(true)}>Lock more</TextLink>}>
+              {locks.length === 0 ? (
+                <p className="py-3 border-t border-line text-ink-soft">Set money aside so you don’t spend it before you need it.</p>
+              ) : (
+                <ul className="border-t border-line">
+                  {locks.map((lock) => (
+                    <li key={lock._id} className="py-3 border-b border-line flex items-baseline justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink break-words">{lock.label || 'Locked money'}</p>
+                        {lock.releaseType === 'date'
+                          ? <p className="text-sm text-ink-soft">Unlocks {shortDate(lock.releaseDate)}</p>
+                          : (
+                            <button
+                              type="button"
+                              onClick={() => handleUnlock(lock._id)}
+                              disabled={unlockingId === lock._id}
+                              className="text-sm font-semibold text-primary-600 hover:underline underline-offset-4 disabled:opacity-50"
+                            >
+                              {unlockingId === lock._id ? 'Unlocking…' : 'Unlock now'}
+                            </button>
+                          )}
+                      </div>
+                      <p className="font-bold text-ink whitespace-nowrap">{naira(lock.amount)}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+
+            <Section
+              title="Auto-withdrawal"
+              action={<TextLink onClick={() => setShowAutoWithdrawalModal(true)}>{walletData?.autoWithdrawal?.enabled ? 'Change' : 'Set up'}</TextLink>}
+            >
+              <p className="py-3 border-t border-line text-ink-soft">
+                {walletData?.autoWithdrawal?.enabled
+                  ? <><span className="font-semibold text-good">On.</span> {walletData.autoWithdrawal.percentage}% of each payout goes to your bank.</>
+                  : 'Off. Turn it on to send payouts straight to your bank.'}
+              </p>
+            </Section>
+          </>
+        }
+      />
+
       <BankAccountModal
         isOpen={showAddBankModal}
         onClose={() => setShowAddBankModal(false)}
         onSuccess={() => { setShowAddBankModal(false); loadAll() }}
       />
 
-      {/* ── Withdraw Modal ─────────────────────────────────────────────────── */}
-      {showWithdrawModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-3 z-[60]">
-          <div className="bg-white rounded-xl w-full max-w-md">
-            <div className="flex items-center justify-between p-4 border-b border-deepBlue-100">
-              <h2 className="text-lg font-bold text-deepBlue-800">Withdraw Funds</h2>
-              <button onClick={() => setShowWithdrawModal(false)} className="text-deepBlue-400 hover:text-deepBlue-600 text-xl leading-none">×</button>
-            </div>
-            <div className="p-4 space-y-3">
-              {withdrawError && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{withdrawError}</p>}
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Bank Account</label>
-                <select
-                  value={withdrawForm.bankAccountId}
-                  onChange={e => setWithdrawForm(p => ({ ...p, bankAccountId: e.target.value }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500"
-                >
-                  <option value="">Select account</option>
-                  {bankAccounts.map(acc => (
-                    <option key={acc._id} value={acc._id}>
-                      {acc.bankName} — ****{acc.accountNumber.slice(-4)} {acc.isPrimary ? '(Primary)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Amount (₦)</label>
-                <input
-                  type="number" min="1"
-                  value={withdrawForm.amount}
-                  onChange={e => setWithdrawForm(p => ({ ...p, amount: e.target.value }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500"
-                  placeholder="Enter amount"
-                />
-                {walletData && <p className="text-xs text-deepBlue-500 mt-1">Available: ₦{walletData.availableBalance.toLocaleString()}</p>}
-              </div>
-              <div className="flex gap-3 mt-4">
-                <button onClick={() => setShowWithdrawModal(false)} className="flex-1 border border-deepBlue-200 text-deepBlue-600 py-3 rounded-lg font-semibold">Cancel</button>
-                <button onClick={handleWithdraw} disabled={withdrawing} className="flex-1 bg-deepBlue-600 text-white py-3 rounded-lg font-semibold disabled:opacity-50">
-                  {withdrawing ? 'Processing...' : 'Withdraw'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Fund Wallet Modal ──────────────────────────────────────────────── */}
-      {showFundModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-3 z-[60]">
-          <div className="bg-white rounded-xl w-full max-w-md">
-            <div className="flex items-center justify-between p-4 border-b border-deepBlue-100">
-              <h2 className="text-lg font-bold text-deepBlue-800">Fund Wallet</h2>
-              <button onClick={() => setShowFundModal(false)} className="text-deepBlue-400 hover:text-deepBlue-600 text-xl leading-none">×</button>
-            </div>
-            <div className="p-4 space-y-3">
-              {fundError && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{fundError}</p>}
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Amount (₦)</label>
-                <input
-                  type="number" min="100"
-                  value={fundAmount}
-                  onChange={e => setFundAmount(e.target.value)}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500"
-                  placeholder="Minimum ₦100"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {[1000, 2000, 5000, 10000].map(amt => (
-                  <button key={amt} onClick={() => setFundAmount(String(amt))}
-                    className="px-3 py-2 rounded-full bg-deepBlue-50 border border-deepBlue-200 text-deepBlue-700 text-sm font-medium hover:bg-deepBlue-100">
-                    ₦{amt.toLocaleString()}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-3 mt-4">
-                <button onClick={() => setShowFundModal(false)} className="flex-1 border border-deepBlue-200 text-deepBlue-600 py-3 rounded-lg font-semibold">Cancel</button>
-                <button onClick={handleFundWallet} disabled={!fundAmount || parseFloat(fundAmount) < 100}
-                  className="flex-1 bg-deepBlue-600 text-white py-3 rounded-lg font-semibold disabled:opacity-50">
-                  Proceed to Payment
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Auto-Withdrawal Modal ──────────────────────────────────────────── */}
-      {showAutoWithdrawalModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-3 z-[60]">
-          <div className="bg-white rounded-xl w-full max-w-md">
-            <div className="flex items-center justify-between p-4 border-b border-deepBlue-100">
-              <h2 className="text-lg font-bold text-deepBlue-800">Auto-Withdrawal Setup</h2>
-              <button onClick={() => setShowAutoWithdrawalModal(false)} className="text-deepBlue-400 hover:text-deepBlue-600 text-xl leading-none">×</button>
-            </div>
-            <div className="p-4 space-y-3">
-              {autoWithdrawalError && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{autoWithdrawalError}</p>}
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Bank Account</label>
-                <select
-                  value={autoWithdrawalSettings.bankAccount}
-                  onChange={e => setAutoWithdrawalSettings(p => ({ ...p, bankAccount: e.target.value }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500"
-                >
-                  <option value="">Select account</option>
-                  {bankAccounts.map(acc => (
-                    <option key={acc._id} value={acc._id}>
-                      {acc.bankName} — ****{acc.accountNumber.slice(-4)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">
-                  Withdrawal Percentage: {autoWithdrawalSettings.percentage}%
-                </label>
-                <input type="range" min="10" max="100" step="10"
-                  value={autoWithdrawalSettings.percentage}
-                  onChange={e => setAutoWithdrawalSettings(p => ({ ...p, percentage: parseInt(e.target.value) }))}
-                  className="w-full" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Minimum Amount (₦)</label>
-                <input type="number" min="100"
-                  value={autoWithdrawalSettings.minAmount}
-                  onChange={e => setAutoWithdrawalSettings(p => ({ ...p, minAmount: parseInt(e.target.value) }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500" />
-              </div>
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input type="checkbox" checked={autoWithdrawalSettings.enabled}
-                  onChange={e => setAutoWithdrawalSettings(p => ({ ...p, enabled: e.target.checked }))}
-                  className="w-4 h-4 text-deepBlue-600" />
-                <span className="text-sm text-deepBlue-700">Enable Auto-Withdrawal</span>
-              </label>
-              <div className="flex gap-3 mt-4">
-                <button onClick={() => setShowAutoWithdrawalModal(false)} className="flex-1 border border-deepBlue-200 text-deepBlue-600 py-3 rounded-lg font-semibold">Cancel</button>
-                <button onClick={handleSaveAutoWithdrawal} disabled={savingAutoWithdrawal}
-                  className="flex-1 bg-deepBlue-600 text-white py-3 rounded-lg font-semibold disabled:opacity-50">
-                  {savingAutoWithdrawal ? 'Saving...' : 'Save Settings'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Lock Funds Modal ───────────────────────────────────────────────── */}
-      {showLockModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-3 z-[60]">
-          <div className="bg-white rounded-xl w-full max-w-md">
-            <div className="flex items-center justify-between p-4 border-b border-deepBlue-100">
-              <h2 className="text-lg font-bold text-deepBlue-800">Lock Funds</h2>
-              <button onClick={() => setShowLockModal(false)} className="text-deepBlue-400 hover:text-deepBlue-600 text-xl leading-none">×</button>
-            </div>
-            <div className="p-4 space-y-3">
-              {lockError && <p className="text-red-600 text-sm bg-red-50 p-3 rounded-lg">{lockError}</p>}
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Amount (₦)</label>
-                <input type="number" min="1"
-                  value={lockForm.amount}
-                  onChange={e => setLockForm(p => ({ ...p, amount: e.target.value }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500"
-                  placeholder="Amount to lock" />
-                {walletData && <p className="text-xs text-deepBlue-500 mt-1">Available: ₦{walletData.availableBalance.toLocaleString()}</p>}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Label (optional)</label>
-                <input type="text" maxLength={100}
-                  value={lockForm.label}
-                  onChange={e => setLockForm(p => ({ ...p, label: e.target.value }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500"
-                  placeholder="e.g. Emergency fund" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-deepBlue-700 mb-2">Release Condition</label>
-                <select value={lockForm.releaseType}
-                  onChange={e => setLockForm(p => ({ ...p, releaseType: e.target.value }))}
-                  className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500">
-                  <option value="manual">Manual unlock</option>
-                  <option value="date">Specific date</option>
-                </select>
-              </div>
-              {lockForm.releaseType === 'date' && (
-                <div>
-                  <label className="block text-sm font-medium text-deepBlue-700 mb-2">Release Date</label>
-                  <input type="date"
-                    value={lockForm.releaseDate}
-                    min={new Date().toISOString().split('T')[0]}
-                    onChange={e => setLockForm(p => ({ ...p, releaseDate: e.target.value }))}
-                    className="w-full px-3 py-3 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500" />
-                </div>
-              )}
-              <div className="flex gap-3 mt-4">
-                <button onClick={() => setShowLockModal(false)} className="flex-1 border border-deepBlue-200 text-deepBlue-600 py-3 rounded-lg font-semibold">Cancel</button>
-                <button onClick={handleCreateLock} disabled={locking}
-                  className="flex-1 bg-deepBlue-600 text-white py-3 rounded-lg font-semibold disabled:opacity-50">
-                  {locking ? 'Locking...' : 'Lock Funds'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Main Content ───────────────────────────────────────────────────── */}
-      <div className="container mx-auto px-3 py-4 pb-24 max-w-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-4">
-          <button onClick={() => navigate('/dashboard')} className="flex items-center text-deepBlue-600">
-            <ArrowLeft className="w-5 h-5 mr-2" /> Back
-          </button>
-          <h1 className="text-lg font-bold text-deepBlue-800">My Wallet</h1>
-          <button onClick={loadAll} className="text-deepBlue-600 hover:text-deepBlue-800">
-            <RefreshCw className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Balance Card */}
-        <div className="rounded-xl p-4 text-white mb-4 bg-deepBlue-600">
-          <div className="flex items-center space-x-3 mb-3">
-            <div className="w-10 h-10 bg-white bg-opacity-20 rounded-lg flex items-center justify-center">
-              <WalletIcon className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-deepBlue-100">Total Balance</p>
-              <h2 className="text-2xl font-bold">₦{(walletData?.totalBalance ?? 0).toLocaleString()}</h2>
-            </div>
-          </div>
-          <div className="border-t border-deepBlue-400 border-opacity-40 pt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm mb-3">
-            <div className="flex justify-between"><span className="text-deepBlue-200">Available</span><span className="font-semibold">₦{(walletData?.availableBalance ?? 0).toLocaleString()}</span></div>
-            <div className="flex justify-between"><span className="text-deepBlue-200">Locked</span><span className="font-semibold">₦{(walletData?.lockedBalance ?? 0).toLocaleString()}</span></div>
-            <div className="flex justify-between"><span className="text-deepBlue-200">Contributed</span><span className="font-semibold">₦{(walletData?.totalContributions ?? 0).toLocaleString()}</span></div>
-            <div className="flex justify-between"><span className="text-deepBlue-200">Received</span><span className="font-semibold">₦{(walletData?.totalPayouts ?? 0).toLocaleString()}</span></div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => setShowFundModal(true)} disabled={funding}
-              className="bg-white text-deepBlue-600 py-2.5 rounded-lg font-semibold flex items-center justify-center gap-2 hover:bg-deepBlue-50 disabled:opacity-60">
-              <Plus className="w-4 h-4" /> {funding ? 'Processing...' : 'Fund Wallet'}
-            </button>
-            <button onClick={() => setShowWithdrawModal(true)}
-              className="bg-white bg-opacity-20 text-white py-2.5 rounded-lg font-semibold flex items-center justify-center gap-2 hover:bg-opacity-30">
-              <ArrowUp className="w-4 h-4" /> Withdraw
-            </button>
-            <button onClick={handleExport}
-              className="bg-white bg-opacity-20 text-white py-2.5 rounded-lg font-semibold flex items-center justify-center gap-2 hover:bg-opacity-30">
-              <Download className="w-4 h-4" /> Export
-            </button>
-            <button onClick={() => setShowLockModal(true)}
-              className="bg-white bg-opacity-20 text-white py-2.5 rounded-lg font-semibold flex items-center justify-center gap-2 hover:bg-opacity-30">
-              <Lock className="w-4 h-4" /> Lock Funds
-            </button>
-          </div>
-        </div>
-
-        {/* Bank Accounts */}
-        <div className="mb-4">
-          <div className="flex items-center justify-between mb-3 px-3">
-            <h2 className="text-lg font-semibold text-deepBlue-800">Bank Accounts</h2>
-            <button onClick={() => setShowAddBankModal(true)} className="text-deepBlue-600 text-sm font-medium flex items-center gap-1">
-              <Plus className="w-4 h-4" /> Add
-            </button>
-          </div>
-          {bankAccounts.length === 0 ? (
-            <button onClick={() => setShowAddBankModal(true)}
-              className="mx-4 w-[calc(100%-2rem)] border-2 border-dashed border-deepBlue-200 rounded-lg p-3 text-deepBlue-500 flex items-center justify-center gap-2 hover:border-deepBlue-400">
-              <Plus className="w-5 h-5" /> Add a bank account
-            </button>
-          ) : (
-            <div className="flex gap-3 overflow-x-auto pb-2 px-3 scrollbar-hide">
-              {bankAccounts.map(acc => (
-                <div key={acc._id} className="min-w-[180px] rounded-lg p-3 text-white relative flex-shrink-0" style={{ backgroundColor: '#3d71d9' }}>
-                  {acc.isPrimary && (
-                    <span className="absolute top-2 right-2 bg-white bg-opacity-30 text-white text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Star className="w-3 h-3" /> Primary
-                    </span>
-                  )}
-                  <p className="text-xs text-deepBlue-200 mb-1">{acc.bankName}</p>
-                  <p className="text-base font-bold tracking-widest mb-1">****{acc.accountNumber.slice(-4)}</p>
-                  <p className="text-xs text-deepBlue-100">{acc.accountName}</p>
-                  {!acc.isPrimary && (
-                    <button
-                      onClick={async () => {
-                        try { await walletService.setPrimaryBankAccount(acc._id); await loadAll() }
-                        catch (err) { alert(err.message || 'Failed') }
-                      }}
-                      className="mt-2 text-xs text-white underline opacity-80 hover:opacity-100">
-                      Set as Primary
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Active Locks */}
-        {locks.length > 0 && (
-          <div className="bg-white rounded-xl shadow-sm border border-deepBlue-100 p-4 mb-4">
-            <h2 className="text-lg font-semibold text-deepBlue-800 mb-3">Locked Funds</h2>
-            <div className="space-y-3">
-              {locks.map(lock => (
-                <div key={lock._id} className="flex items-center justify-between p-3 bg-deepBlue-50 rounded-lg border border-deepBlue-100">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-deepBlue-100 rounded-lg flex items-center justify-center">
-                      <Lock className="w-5 h-5 text-deepBlue-600" />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-deepBlue-800">{lock.label || 'Locked Funds'}</p>
-                      <p className="text-sm text-deepBlue-600">
-                        {lock.releaseType === 'date'
-                          ? `Releases ${new Date(lock.releaseDate).toLocaleDateString()}`
-                          : 'Manual release'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-bold text-deepBlue-800">₦{lock.amount.toLocaleString()}</p>
-                    {lock.releaseType === 'manual' && (
-                      <button
-                        onClick={() => handleUnlock(lock._id)}
-                        disabled={unlockingId === lock._id}
-                        className="text-xs text-deepBlue-600 underline mt-1 flex items-center gap-1 disabled:opacity-50">
-                        <Unlock className="w-3 h-3" />
-                        {unlockingId === lock._id ? 'Unlocking...' : 'Unlock'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+      {/* ── Withdraw ─────────────────────────────────────────────────────── */}
+      <Modal
+        open={showWithdrawModal}
+        title="Withdraw"
+        description={`${naira(available)} available`}
+        onClose={() => setShowWithdrawModal(false)}
+        onSubmit={bankAccounts.length > 0 ? handleWithdraw : undefined}
+        footer={bankAccounts.length > 0 ? (
+          <>
+            <Button variant="secondary" onClick={() => setShowWithdrawModal(false)}>Cancel</Button>
+            <Button type="submit" busy={withdrawing}>{withdrawing ? 'Withdrawing' : 'Withdraw'}</Button>
+          </>
+        ) : (
+          <Button onClick={() => { setShowWithdrawModal(false); setShowAddBankModal(true) }}>Add bank account</Button>
         )}
+      >
+        {bankAccounts.length === 0 ? (
+          <p className="text-ink-soft">Add a bank account first, so we know where to send the money.</p>
+        ) : (
+          <>
+            {withdrawError && <Notice>{withdrawError}</Notice>}
+            <Input
+              label="Amount" type="number" inputMode="decimal" min="1" prefix="₦"
+              value={withdrawForm.amount}
+              onChange={(e) => setWithdrawForm((p) => ({ ...p, amount: e.target.value }))}
+            />
+            <Select
+              label="To"
+              value={withdrawForm.bankAccountId}
+              onChange={(e) => setWithdrawForm((p) => ({ ...p, bankAccountId: e.target.value }))}
+            >
+              <option value="">Choose an account</option>
+              {bankAccounts.map((acc) => (
+                <option key={acc._id} value={acc._id}>{bankOption(acc)}{acc.isPrimary ? ' (primary)' : ''}</option>
+              ))}
+            </Select>
+          </>
+        )}
+      </Modal>
 
-        {/* Transaction Filters */}
-        <div className="flex gap-2 mb-3 overflow-x-auto pb-1 scrollbar-hide">
-          {FILTERS.map(f => (
-            <button key={f} onClick={() => setActiveFilter(f)}
-              className={`px-3 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-colors ${
-                activeFilter === f
-                  ? 'bg-deepBlue-600 text-white'
-                  : 'bg-white text-deepBlue-600 border border-deepBlue-200 hover:bg-deepBlue-50'
-              }`}>
-              {f.charAt(0).toUpperCase() + f.slice(1)}
-            </button>
+      {/* ── Add money ────────────────────────────────────────────────────── */}
+      <Modal
+        open={showFundModal}
+        title="Add money"
+        description="You’ll pay by card through Paystack."
+        onClose={() => setShowFundModal(false)}
+        onSubmit={handleFundWallet}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowFundModal(false)}>Cancel</Button>
+            <Button type="submit" disabled={!fundAmount || parseFloat(fundAmount) < 100}>Continue to payment</Button>
+          </>
+        }
+      >
+        {fundError && <Notice>{fundError}</Notice>}
+        <Input
+          label="Amount" type="number" inputMode="decimal" min="100" prefix="₦" hint="₦100 or more"
+          value={fundAmount}
+          onChange={(e) => setFundAmount(e.target.value)}
+        />
+        <div className="grid grid-cols-4 gap-2">
+          {[1000, 2000, 5000, 10000].map((amt) => (
+            <Button key={amt} size="sm" variant="secondary" className="!px-1" onClick={() => setFundAmount(String(amt))}>{naira(amt)}</Button>
           ))}
         </div>
+      </Modal>
 
-        {/* Transactions */}
-        <div className="bg-white rounded-xl shadow-sm border border-deepBlue-100 mb-4">
-          <div className="p-3 border-b border-deepBlue-100 flex justify-between items-center">
-            <h2 className="text-lg font-semibold text-deepBlue-800">Transactions</h2>
-            <span className="text-sm text-deepBlue-500">{filteredTx.length} records</span>
-          </div>
-          {filteredTx.length === 0 ? (
-            <div className="p-6 text-center text-deepBlue-400">
-              <CreditCard className="w-10 h-10 mx-auto mb-3 opacity-40" />
-              <p>No transactions found</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-deepBlue-100">
-              {filteredTx.map(tx => (
-                <div key={tx._id} className="p-3 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center ${txSign(tx.type) === '+' ? 'bg-green-100' : 'bg-red-100'}`}>
-                      {txSign(tx.type) === '+' ? <ArrowDown className="w-4 h-4 text-green-600" /> : <ArrowUp className="w-4 h-4 text-red-600" />}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-deepBlue-800 capitalize">{tx.type.replace('_', ' ')}</span>
-                        {getStatusIcon(tx.status)}
-                      </div>
-                      {tx.description && <p className="text-sm text-deepBlue-600">{tx.description}</p>}
-                      <p className="text-xs text-deepBlue-400">{new Date(tx.createdAt).toLocaleDateString()}</p>
-                    </div>
-                  </div>
-                  <span className={`font-semibold ${txColor(tx.type)}`}>
-                    {txSign(tx.type)}₦{tx.amount.toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+      {/* ── Auto-withdrawal ──────────────────────────────────────────────── */}
+      <Modal
+        open={showAutoWithdrawalModal}
+        title="Auto-withdrawal"
+        description="Send payouts to your bank as soon as they arrive."
+        onClose={() => setShowAutoWithdrawalModal(false)}
+        onSubmit={handleSaveAutoWithdrawal}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowAutoWithdrawalModal(false)}>Cancel</Button>
+            <Button type="submit" busy={savingAutoWithdrawal}>{savingAutoWithdrawal ? 'Saving' : 'Save changes'}</Button>
+          </>
+        }
+      >
+        {autoWithdrawalError && <Notice>{autoWithdrawalError}</Notice>}
+        <label className="flex items-center gap-3 cursor-pointer font-semibold text-ink">
+          <input
+            type="checkbox" checked={autoWithdrawalSettings.enabled}
+            onChange={(e) => setAutoWithdrawalSettings((p) => ({ ...p, enabled: e.target.checked }))}
+            className="w-[18px] h-[18px] accent-primary-600"
+          />
+          Turn on auto-withdrawal
+        </label>
+        <Select
+          label="Send to" required={autoWithdrawalSettings.enabled}
+          value={autoWithdrawalSettings.bankAccount || ''}
+          onChange={(e) => setAutoWithdrawalSettings((p) => ({ ...p, bankAccount: e.target.value }))}
+        >
+          <option value="">Choose an account</option>
+          {bankAccounts.map((acc) => <option key={acc._id} value={acc._id}>{bankOption(acc)}</option>)}
+        </Select>
+        <div>
+          <label htmlFor="auto-share" className="flex justify-between text-sm font-semibold text-ink mb-1.5">
+            Share of each payout <span>{autoWithdrawalSettings.percentage}%</span>
+          </label>
+          <input
+            id="auto-share" type="range" min="10" max="100" step="10"
+            value={autoWithdrawalSettings.percentage}
+            onChange={(e) => setAutoWithdrawalSettings((p) => ({ ...p, percentage: parseInt(e.target.value) }))}
+            className="w-full accent-primary-600"
+          />
         </div>
+        <Input
+          label="Only for payouts of at least" type="number" inputMode="numeric" min="100" prefix="₦"
+          value={Number.isNaN(autoWithdrawalSettings.minAmount) ? '' : autoWithdrawalSettings.minAmount}
+          onChange={(e) => setAutoWithdrawalSettings((p) => ({ ...p, minAmount: parseInt(e.target.value) }))}
+        />
+      </Modal>
 
-        {/* Auto-Withdrawal Setup */}
-        <div className="bg-white rounded-xl shadow-sm border border-deepBlue-100 p-4">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 bg-deepBlue-100 rounded-lg flex items-center justify-center">
-              <Shield className="w-5 h-5 text-deepBlue-600" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-deepBlue-800">Auto-Withdrawal</h3>
-              <p className="text-sm text-deepBlue-600">Automatically withdraw payouts to your bank account</p>
-            </div>
-          </div>
-          {autoWithdrawalSettings.enabled && (
-            <div className="mb-3 p-3 bg-green-50 border border-green-200 rounded-lg flex items-center justify-between">
-              <div>
-                <p className="font-medium text-green-800">Active</p>
-                <p className="text-sm text-green-700">{autoWithdrawalSettings.percentage}% of payouts</p>
-              </div>
-              <CheckCircle className="w-5 h-5 text-green-500" />
-            </div>
-          )}
-          <button onClick={() => setShowAutoWithdrawalModal(true)}
-            className="w-full bg-deepBlue-600 text-white py-3 rounded-lg font-semibold hover:bg-deepBlue-700">
-            {autoWithdrawalSettings.enabled ? 'Update Settings' : 'Setup Auto-Withdrawal'}
-          </button>
-        </div>
-      </div>
-    </div>
+      {/* ── Lock money ───────────────────────────────────────────────────── */}
+      <Modal
+        open={showLockModal}
+        title="Lock money"
+        description={`${naira(available)} available`}
+        onClose={() => setShowLockModal(false)}
+        onSubmit={handleCreateLock}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowLockModal(false)}>Cancel</Button>
+            <Button type="submit" busy={locking} icon={Lock}>{locking ? 'Locking' : 'Lock money'}</Button>
+          </>
+        }
+      >
+        {lockError && <Notice>{lockError}</Notice>}
+        <Input
+          label="Amount" type="number" inputMode="decimal" min="1" prefix="₦"
+          value={lockForm.amount}
+          onChange={(e) => setLockForm((p) => ({ ...p, amount: e.target.value }))}
+        />
+        <Input
+          label="What is it for? (optional)" type="text" maxLength={100} placeholder="School fees"
+          value={lockForm.label}
+          onChange={(e) => setLockForm((p) => ({ ...p, label: e.target.value }))}
+        />
+        <RadioList
+          legend="Unlock it"
+          name="releaseType"
+          value={lockForm.releaseType}
+          onChange={(value) => setLockForm((p) => ({ ...p, releaseType: value }))}
+          options={[
+            { value: 'manual', label: 'When I choose' },
+            { value: 'date', label: 'On a date', note: 'You can’t unlock it before then.' },
+          ]}
+        />
+        {lockForm.releaseType === 'date' && (
+          <Input
+            label="Unlock date" type="date" min={today}
+            value={lockForm.releaseDate}
+            onChange={(e) => setLockForm((p) => ({ ...p, releaseDate: e.target.value }))}
+          />
+        )}
+      </Modal>
+    </Page>
   )
 }

@@ -1,13 +1,16 @@
 // frontend/src/components/groups/JoinGroup.jsx
 
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Users, CheckCircle, Calendar, Clock, User, AlertCircle } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import { api } from '../../services/api'
-import LoadingSpinner from '../common/LoadingSpinner'
+import Button from '../ui/Button'
+import Input from '../ui/Input'
+import { Page, PageHeader, Section, Split, Facts } from '../ui/Page'
+import { Notice } from '../ui/States'
+import { naira, shortDate, frequencyText, payoutOrderText, plural } from '../../utils/format'
+import { openSeats, potSize } from '../../utils/rotation'
 
 const JoinGroup = () => {
-  const navigate = useNavigate()
   const [step, setStep] = useState('enterCode') // 'enterCode', 'reviewGroup', 'joined'
   const [groupCode, setGroupCode] = useState('')
   const [selectedGroup, setSelectedGroup] = useState(null)
@@ -29,12 +32,8 @@ const JoinGroup = () => {
     setError(null)
 
     try {
-      console.log('🔍 Finding group with code:', groupCode)
-
       // Call API to find group by code
       const response = await api.get(`/groups/find/${groupCode.toUpperCase()}`)
-
-      console.log('✅ Group found:', response.data.group)
 
       setSelectedGroup(response.data.group)
       setStep('reviewGroup')
@@ -63,13 +62,8 @@ const JoinGroup = () => {
     setError(null)
 
     try {
-      console.log('👥 Joining group:', selectedGroup._id)
-
       // Call API to join group
-      const response = await api.post(`/groups/${selectedGroup._id}/join`)
-
-      console.log('✅ Successfully joined group')
-
+      await api.post(`/groups/${selectedGroup._id}/join`)
       setStep('joined')
 
     } catch (err) {
@@ -87,306 +81,131 @@ const JoinGroup = () => {
     }
   }
 
-  const handleBack = () => {
-    if (step === 'reviewGroup') {
-      setStep('enterCode')
-      setSelectedGroup(null)
-      setError(null)
-    } else if (step === 'joined') {
-      navigate('/groups')
-    } else {
-      navigate('/dashboard')
-    }
+  const back = () => {
+    setStep('enterCode')
+    setSelectedGroup(null)
+    setError(null)
   }
 
-  const renderEnterCode = () => (
-    <div className="space-y-4">
-      {/* Error Display */}
-      {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm flex items-start">
-          <AlertCircle className="w-4 h-4 mr-2 mt-0.5 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      <div className="text-center mb-4">
-        <div className="w-12 h-12 bg-deepBlue-100 rounded-full flex items-center justify-center mx-auto mb-2">
-          <Users className="w-6 h-6 text-deepBlue-600" />
-        </div>
-        <h3 className="text-lg font-semibold text-deepBlue-800 mb-1">Enter Group Code</h3>
-        <p className="text-deepBlue-600 text-sm">Enter the 6-digit code shared by the group admin</p>
-      </div>
-
-      <div className="space-y-3">
-        <div>
-          <label className="block text-sm font-medium text-deepBlue-700 mb-1">
-            Group Invitation Code
-          </label>
-          <input
+  // ── Enter the code ──────────────────────────────────────────────────────────
+  if (step === 'enterCode') {
+    return (
+      <Page>
+        <PageHeader
+          back={{ to: '/groups', label: 'Groups' }}
+          title="Join a group"
+          subtitle="Enter the 6-character code from the group’s admin."
+        />
+        <form
+          className="max-w-sm space-y-5"
+          onSubmit={(e) => { e.preventDefault(); handleFindGroup() }}
+        >
+          <Input
+            label="Invitation code"
             type="text"
             value={groupCode}
             onChange={(e) => {
-              setGroupCode(e.target.value.toUpperCase())
+              setGroupCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
               setError(null)
             }}
-            placeholder="Enter 6-digit code (e.g., ABC123)"
-            className="w-full px-3 py-2 border border-deepBlue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-deepBlue-500 text-center text-base font-mono uppercase"
+            error={error}
+            hint="For example, ABC123"
             maxLength={6}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            autoFocus
             disabled={isLoading}
+            className="!h-14 !text-2xl font-bold tracking-[0.3em] uppercase"
           />
-          <p className="text-xs text-deepBlue-500 mt-1 text-center">
-            {groupCode.length}/6 characters
-          </p>
+          <Button type="submit" busy={isLoading} disabled={groupCode.length !== 6}>
+            {isLoading ? 'Finding group' : 'Find group'}
+          </Button>
+        </form>
+      </Page>
+    )
+  }
+
+  // ── Joined ──────────────────────────────────────────────────────────────────
+  if (step === 'joined') {
+    return (
+      <Page>
+        <PageHeader
+          back={{ to: '/groups', label: 'Groups' }}
+          title={`You’re in ${selectedGroup.name}`}
+          subtitle="Here is what to expect next."
+        />
+        <div className="max-w-lg">
+          <Facts rows={[
+            ['Your contribution', `${naira(selectedGroup.contributionAmount)} ${frequencyText(selectedGroup.frequency)}`],
+            ['First one due', selectedGroup.nextContribution && shortDate(selectedGroup.nextContribution)],
+            ['When it’s your turn, you collect', naira(potSize(selectedGroup))],
+          ]} />
+          <Button className="mt-6" to={`/groups/${selectedGroup._id}`}>View group</Button>
         </div>
+      </Page>
+    )
+  }
 
-        <button
-          onClick={handleFindGroup}
-          disabled={isLoading || groupCode.length !== 6}
-          className="w-full bg-deepBlue-600 text-white py-2 rounded-lg font-semibold hover:bg-deepBlue-700 transition duration-200 text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-        >
-          {isLoading ? (
-            <>
-              <LoadingSpinner size="sm" text="" />
-              <span className="ml-2">Searching...</span>
-            </>
-          ) : (
-            'Find Group'
-          )}
-        </button>
-
-        <button 
-          onClick={() => navigate('/groups')}
-          className="w-full text-deepBlue-600 text-xs font-medium hover:underline"
-        >
-          Don't have a code? Go back to groups
-        </button>
-      </div>
-    </div>
-  )
-
-  const renderReviewGroup = () => (
-    <div className="space-y-4">
-      {/* Error Display */}
-      {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm flex items-start">
-          <AlertCircle className="w-4 h-4 mr-2 mt-0.5 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Group Card */}
-      <div className="bg-white border border-deepBlue-200 rounded-xl p-4">
-        <div className="flex justify-between items-start mb-3">
-          <div>
-            <h4 className="text-base font-semibold text-deepBlue-800">{selectedGroup.name}</h4>
-            {selectedGroup.description && (
-              <p className="text-deepBlue-600 mt-1 text-sm">{selectedGroup.description}</p>
-            )}
-          </div>
-          <span className="inline-block px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs font-medium">
-            Credible ({selectedGroup.credibilityScore}%)
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 mb-3">
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-              <Users className="w-4 h-4 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-xs text-deepBlue-600">Members</p>
-              <p className="font-semibold text-deepBlue-800 text-sm">
-                {selectedGroup.members.length}/{selectedGroup.maxMembers}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-              <Calendar className="w-4 h-4 text-green-600" />
-            </div>
-            <div>
-              <p className="text-xs text-deepBlue-600">Frequency</p>
-              <p className="font-semibold text-deepBlue-800 text-sm">{selectedGroup.frequency}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-              <Clock className="w-4 h-4 text-purple-600" />
-            </div>
-            <div>
-              <p className="text-xs text-deepBlue-600">Duration</p>
-              <p className="font-semibold text-deepBlue-800 text-sm">{selectedGroup.duration} months</p>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center">
-              <User className="w-4 h-4 text-orange-600" />
-            </div>
-            <div>
-              <p className="text-xs text-deepBlue-600">Admin</p>
-              <p className="font-semibold text-deepBlue-800 text-sm">
-                {selectedGroup.admin.firstName}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Group Details */}
-        <div className="space-y-2 text-xs border-t border-deepBlue-100 pt-3">
-          <div className="flex justify-between">
-            <span className="text-deepBlue-600">Contribution Amount:</span>
-            <span className="font-medium text-deepBlue-800">
-              ₦{selectedGroup.contributionAmount.toLocaleString()}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-deepBlue-600">Start Date:</span>
-            <span className="font-medium text-deepBlue-800">
-              {new Date(selectedGroup.startDate).toLocaleDateString()}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-deepBlue-600">Next Contribution:</span>
-            <span className="font-medium text-deepBlue-800">
-              {new Date(selectedGroup.nextContribution).toLocaleDateString()}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-deepBlue-600">Total Pool:</span>
-            <span className="font-medium text-deepBlue-800">
-              ₦{selectedGroup.totalPool.toLocaleString()}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-deepBlue-600">Status:</span>
-            <span className={`font-medium ${
-              selectedGroup.status === 'active' ? 'text-green-600' : 'text-yellow-600'
-            }`}>
-              {selectedGroup.status.charAt(0).toUpperCase() + selectedGroup.status.slice(1)}
-            </span>
-          </div>
-        </div>
-
-        {/* Current Members */}
-        <div className="mt-4">
-          <h5 className="font-semibold text-deepBlue-800 mb-2 text-sm">
-            Current Members ({selectedGroup.members.length})
-          </h5>
-          <div className="space-y-2 max-h-40 overflow-y-auto">
-            {selectedGroup.membersList.map((member, index) => (
-              <div key={index} className="flex justify-between items-center py-1">
-                <div className="flex items-center space-x-2">
-                  <div className="w-6 h-6 bg-deepBlue-100 rounded-full flex items-center justify-center">
-                    <span className="text-xs font-semibold text-deepBlue-600">
-                      {member.name.charAt(0)}
-                    </span>
-                  </div>
-                  <div>
-                    <p className="font-medium text-deepBlue-800 text-sm">{member.name}</p>
-                    <p className="text-xs text-deepBlue-500">
-                      Joined {new Date(member.joinDate).toLocaleDateString()}
-                    </p>
-                  </div>
-                </div>
-                <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                  member.role === 'Admin' 
-                    ? 'bg-deepBlue-100 text-deepBlue-800' 
-                    : 'bg-gray-100 text-gray-600'
-                }`}>
-                  {member.role}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <button
-        onClick={handleJoinGroup}
-        disabled={isLoading}
-        className="w-full bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700 transition duration-200 text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-      >
-        {isLoading ? (
-          <>
-            <LoadingSpinner size="sm" text="" />
-            <span className="ml-2">Joining...</span>
-          </>
-        ) : (
-          'Join Group'
-        )}
-      </button>
-    </div>
-  )
-
-  const renderJoined = () => (
-    <div className="text-center py-6">
-      <div className="flex justify-center mb-3">
-        <CheckCircle className="w-12 h-12 text-green-500" />
-      </div>
-      <h3 className="text-lg font-semibold text-deepBlue-800 mb-1">
-        Group Joined Successfully!
-      </h3>
-      <p className="text-deepBlue-600 mb-4 text-sm">
-        Welcome to {selectedGroup.name}. You are now part of the savings group!
-      </p>
-      
-      {/* Quick Info */}
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 mb-4 text-left">
-        <h4 className="font-semibold text-blue-800 text-sm mb-2">What's Next?</h4>
-        <ul className="text-xs text-blue-700 space-y-1">
-          <li>• Your first contribution: ₦{selectedGroup.contributionAmount.toLocaleString()}</li>
-          <li>• Due date: {new Date(selectedGroup.nextContribution).toLocaleDateString()}</li>
-          <li>• Frequency: {selectedGroup.frequency}</li>
-        </ul>
-      </div>
-
-      <div className="space-y-2">
-        <button
-          onClick={() => navigate(`/groups/${selectedGroup._id}`)}
-          className="w-full bg-deepBlue-600 text-white py-2 rounded-lg font-semibold hover:bg-deepBlue-700 transition duration-200 text-sm"
-        >
-          View Group Details
-        </button>
-        <button
-          onClick={() => navigate('/groups')}
-          className="w-full border border-deepBlue-200 text-deepBlue-600 py-2 rounded-lg font-semibold hover:bg-deepBlue-50 transition duration-200 text-sm"
-        >
-          Back to All Groups
-        </button>
-      </div>
-    </div>
-  )
+  // ── Review before joining ───────────────────────────────────────────────────
+  const seats = openSeats(selectedGroup)
 
   return (
-    <div className="min-h-screen bg-deepBlue-50 pb-20">
-      <div className="container mx-auto px-4 py-4 max-w-2xl">
-        <div className="bg-white rounded-xl shadow-lg p-3 sm:p-4">
-          {/* Header */}
-          <div className="flex items-center justify-between mb-4">
-            <button 
-              onClick={handleBack}
-              className="flex items-center text-deepBlue-600 text-xs sm:text-sm"
-              disabled={isLoading}
-            >
-              <ArrowLeft className="w-3 h-3 sm:w-4 sm:h-4 mr-1" />
-              Back
-            </button>
-            <h1 className="text-base sm:text-lg font-bold text-deepBlue-800 text-center">
-              {step === 'reviewGroup' ? 'Review Group Details' : 'Join Group'}
-            </h1>
-            <div className="w-16"></div>
-          </div>
+    <Page>
+      <button
+        type="button"
+        onClick={back}
+        disabled={isLoading}
+        className="inline-flex items-center gap-1 -ml-1 mb-3 text-sm font-semibold text-ink-soft hover:text-ink disabled:opacity-50"
+      >
+        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+        Use a different code
+      </button>
+      <PageHeader title={selectedGroup.name} subtitle={selectedGroup.description} />
 
-          {/* Content */}
-          {step === 'enterCode' && renderEnterCode()}
-          {step === 'reviewGroup' && renderReviewGroup()}
-          {step === 'joined' && renderJoined()}
-        </div>
-      </div>
-    </div>
+      <Split
+        main={
+          <>
+            <section>
+              <p className="text-[17px] text-ink max-w-lg">
+                You pay <strong>{naira(selectedGroup.contributionAmount)}</strong> {frequencyText(selectedGroup.frequency)}, and
+                collect <strong>{naira(potSize(selectedGroup))}</strong> when it’s your turn.
+              </p>
+              <div className="mt-5 space-y-4">
+                {error && <Notice>{error}</Notice>}
+                <Button onClick={handleJoinGroup} busy={isLoading}>{isLoading ? 'Joining' : 'Join group'}</Button>
+              </div>
+            </section>
+
+            <Section title={`Members (${selectedGroup.members.length} of ${selectedGroup.maxMembers})`}>
+              <ul className="border-t border-line">
+                {selectedGroup.membersList.map((member, index) => (
+                  <li key={index} className="flex items-baseline justify-between gap-4 py-3 border-b border-line">
+                    <span className="font-semibold text-ink min-w-0 break-words">
+                      {member.name}
+                      {member.role === 'Admin' && <span className="font-normal text-ink-soft"> (admin)</span>}
+                    </span>
+                    <span className="text-sm text-ink-soft whitespace-nowrap">Joined {shortDate(member.joinDate)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          </>
+        }
+        side={
+          <Section title="Details">
+            <Facts rows={[
+              ['Places left', seats],
+              ['Status', selectedGroup.status === 'active' ? 'Active' : selectedGroup.status === 'pending' ? 'Not started yet' : selectedGroup.status],
+              ['Next contribution', selectedGroup.nextContribution && shortDate(selectedGroup.nextContribution)],
+              ['Payout order', payoutOrderText(selectedGroup.payoutOrder)],
+              ['Duration', selectedGroup.duration && plural(selectedGroup.duration, 'month')],
+              ['Credibility score', `${selectedGroup.credibilityScore}%`],
+            ]} />
+          </Section>
+        }
+      />
+    </Page>
   )
 }
 

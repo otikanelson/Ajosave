@@ -11,17 +11,17 @@ const ICONS = {
 };
 
 const STYLES = {
-  success: 'bg-green-50 border-green-200 text-green-800',
-  error:   'bg-red-50 border-red-200 text-red-800',
-  warning: 'bg-yellow-50 border-yellow-200 text-yellow-800',
-  info:    'bg-blue-50 border-blue-200 text-blue-800',
+  success: 'bg-white border-line-strong text-ink',
+  error:   'bg-white border-line-strong text-ink',
+  warning: 'bg-white border-line-strong text-ink',
+  info:    'bg-white border-line-strong text-ink',
 };
 
 const ICON_COLORS = {
-  success: 'text-green-500',
-  error:   'text-red-500',
-  warning: 'text-yellow-500',
-  info:    'text-blue-500',
+  success: 'text-good',
+  error:   'text-bad',
+  warning: 'text-due',
+  info:    'text-primary-600',
 };
 
 const ToastItem = ({ id, type = 'info', message, onRemove }) => {
@@ -33,11 +33,11 @@ const ToastItem = ({ id, type = 'info', message, onRemove }) => {
   const Icon = ICONS[type] || Info;
 
   return (
-    <div className={`flex items-start gap-3 border rounded-lg px-4 py-3 shadow-lg w-80 pointer-events-auto ${STYLES[type]}`}
+    <div className={`flex items-start gap-3 border rounded-lg px-4 py-3 shadow-lg shadow-ink/10 w-80 max-w-full pointer-events-auto ${STYLES[type]}`}
       style={{ animation: 'slideIn 0.2s ease-out' }}>
       <Icon className={`w-5 h-5 flex-shrink-0 mt-0.5 ${ICON_COLORS[type]}`} />
       <p className="text-sm flex-1 leading-snug">{message}</p>
-      <button onClick={() => onRemove(id)} className="opacity-60 hover:opacity-100 transition-opacity flex-shrink-0">
+      <button type="button" aria-label="Dismiss" onClick={() => onRemove(id)} className="opacity-60 hover:opacity-100 transition-opacity flex-shrink-0">
         <X className="w-4 h-4" />
       </button>
     </div>
@@ -80,7 +80,7 @@ export const ToastProvider = ({ children }) => {
     <ToastContext.Provider value={api.current}>
       {children}
       <style>{`@keyframes slideIn { from { opacity:0; transform:translateX(100%); } to { opacity:1; transform:translateX(0); } }`}</style>
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 items-end pointer-events-none">
+      <div role="status" className="fixed bottom-20 md:bottom-4 inset-x-4 sm:left-auto z-[70] flex flex-col gap-2 items-end pointer-events-none">
         {toasts.map(t => (
           <ToastItem key={t.id} {...t} onRemove={remove} />
         ))}

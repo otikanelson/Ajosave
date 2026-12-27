@@ -91,6 +91,38 @@ html, body {
   overflow-x: hidden;
 }
 
+/* Signed-in pages: neutral page, visible thin scrollbars, working sticky headers */
+html:has(.app-shell),
+.app-shell * {
+  scrollbar-width: thin;
+  scrollbar-color: #C5CDD9 transparent;
+}
+
+html:has(.app-shell) body {
+  overflow-x: clip;
+}
+
+.app-shell :focus-visible {
+  outline: 2px solid #2760d3;
+  outline-offset: 2px;
+}
+
+/* Amount fields: no stepper arrows */
+.app-shell input[type='number'] {
+  appearance: textfield;
+}
+.app-shell input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.app-shell) { scroll-behavior: auto; }
+  .app-shell *, .app-shell *::before, .app-shell *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 html {
   scroll-behavior: smooth;
 }

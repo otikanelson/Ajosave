@@ -1,19 +1,20 @@
 // frontend/src/pages/Payment.jsx
 
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Check, ChevronLeft } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import {
-  ArrowLeft, CheckCircle, Clock, AlertCircle, Shield,
-  CreditCard, Download, Users, Calendar, Wallet, Gift
-} from 'lucide-react'
 import groupService from '../services/groupServices'
 import { api } from '../services/api'
 import walletService from '../services/walletServices'
-import LoadingSpinner from '../components/common/LoadingSpinner'
+import Button from '../components/ui/Button'
+import { RadioList } from '../components/ui/Input'
+import { Page, PageHeader, Section, Split, Facts } from '../components/ui/Page'
+import { PageSkeleton, ErrorState, EmptyState, Notice } from '../components/ui/States'
+import GroupRow from '../components/groups/GroupRow'
+import { naira, dueText, daysUntil } from '../utils/format'
+import { isMyTurn as isTurnOf, potSize, groupStage } from '../utils/rotation'
 
 const Payment = () => {
-  const navigate = useNavigate()
   const { user } = useAuth()
 
   const [groups, setGroups] = useState([])
@@ -30,9 +31,15 @@ const Payment = () => {
     fetchData()
   }, [])
 
+  // Each step starts at the top of the page
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [paymentStep])
+
   const fetchData = async () => {
     try {
       setLoading(true)
+      setError(null)
       const [groupRes, walletRes] = await Promise.all([
         groupService.getUserGroups(),
         walletService.getMyWallet()
@@ -55,17 +62,8 @@ const Payment = () => {
     setError(null)
   }
 
-  // Determine if it's the current user's turn for a group
-  const isMyTurn = (group) => {
-    if (!user || !group.membersList) return false
-    const member = group.membersList.find(
-      m => (m.userId?._id || m.userId)?.toString() === user._id?.toString()
-    )
-    return member?.status === 'current'
-  }
-
-  // Determine if user is the payout recipient (status === 'current' means they receive payout this round)
-  const isPayoutRecipient = (group) => isMyTurn(group)
+  // The API accepts a contribution or a payout claim only from the member whose turn it is
+  const isMyTurn = (group) => isTurnOf(group, user)
 
   const handleClaimPayout = async (group) => {
     if (!group) return
@@ -163,238 +161,190 @@ const Payment = () => {
   const canPay = !!selectedGroup && !processing && myTurn &&
     (paymentMethod === 'wallet' ? hasEnoughBalance : true)
 
-  if (loading) {
+  if (loading && groups.length === 0) return <PageSkeleton label="Loading payment options" />
+  if (error && !walletData) return <ErrorState title="Payments didn’t load" message="Check your connection and try again." onRetry={fetchData} />
+
+  // ── Choose a group ──────────────────────────────────────────────────────────
+  if (paymentStep === 'selectGroup') {
+    const ready = groups.filter(isMyTurn)
+    const waiting = groups.filter((g) => !isMyTurn(g))
+
     return (
-      <div className="min-h-screen bg-deepBlue-50 flex items-center justify-center">
-        <LoadingSpinner size="lg" text="Loading payment options..." />
-      </div>
+      <Page>
+        <PageHeader title="Pay" subtitle="Pay your contribution, or collect when it’s your turn." />
+        <Split
+          main={
+            <>
+              {error && <Notice>{error}</Notice>}
+
+              {groups.length === 0 && (
+                <EmptyState
+                  title="Nothing to pay"
+                  actions={
+                    <>
+                      <Button to="/groups/create">Create a group</Button>
+                      <Button to="/groups/join" variant="secondary">Join with a code</Button>
+                    </>
+                  }
+                >
+                  Contributions show here once you’re in a savings group.
+                </EmptyState>
+              )}
+
+              {ready.map((group) => {
+                const pot = potSize(group)
+                const stillToCome = Math.max(0, pot - (group.totalPool || 0))
+                const overdue = group.nextContribution && daysUntil(group.nextContribution) < 0
+                return (
+                  <section key={group._id} aria-label={group.name} className="border border-line-strong rounded-xl">
+                    <div className="px-5 pt-4 pb-3 border-b border-line">
+                      <h2 className="text-[17px] font-bold text-ink">{group.name}</h2>
+                      <p className="text-ink-soft">{groupStage(group)}, your turn to collect</p>
+                    </div>
+                    <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-line">
+                      <div className="p-5 flex flex-col">
+                        <p className="text-ink-soft">Your contribution</p>
+                        <p className="text-2xl font-bold text-ink">{naira(group.contributionAmount)}</p>
+                        <p className={`mt-1 mb-5 ${overdue ? 'text-bad font-semibold' : 'text-ink-soft'}`}>
+                          {group.nextContribution ? `${overdue ? 'Was due' : 'Due'} ${dueText(group.nextContribution)}` : 'No due date set'}
+                        </p>
+                        <Button className="mt-auto self-start" onClick={() => handleGroupSelect(group)}>Pay {naira(group.contributionAmount)}</Button>
+                      </div>
+                      <div className="p-5 flex flex-col">
+                        <p className="text-ink-soft">Your payout</p>
+                        <p className="text-2xl font-bold text-ink">{naira(pot)}</p>
+                        <p className="mt-1 mb-5 text-ink-soft">
+                          {stillToCome === 0 ? 'Everyone has paid in' : `Waiting for ${naira(stillToCome)} more`}
+                        </p>
+                        <Button
+                          className="mt-auto self-start"
+                          variant={stillToCome === 0 ? 'primary' : 'secondary'}
+                          disabled={processing || stillToCome > 0}
+                          onClick={() => handleClaimPayout(group)}
+                        >
+                          Collect {naira(pot)}
+                        </Button>
+                      </div>
+                    </div>
+                  </section>
+                )
+              })}
+
+              {waiting.length > 0 && (
+                <Section title="Not your turn yet">
+                  <ul className="border-t border-line">
+                    {waiting.map((group) => <GroupRow key={group._id} group={group} user={user} />)}
+                  </ul>
+                </Section>
+              )}
+            </>
+          }
+          side={
+            <Section title="Wallet">
+              <p className="text-ink-soft">Available to use</p>
+              <p className="text-[26px] leading-tight font-bold text-ink">{naira(availableBalance)}</p>
+              <Button to="/wallet?open=add" size="sm" variant="secondary" className="mt-3">Add money</Button>
+            </Section>
+          }
+        />
+      </Page>
     )
   }
 
-  // ── Select Group ────────────────────────────────────────────────────────────
-  const renderSelectGroup = () => (
-    <div className="min-h-screen bg-deepBlue-50 pb-20">
-      <div className="container mx-auto px-3 py-4 max-w-4xl">
-        <div className="flex items-center justify-between mb-4">
-          <button onClick={() => navigate('/dashboard')} className="flex items-center text-deepBlue-600 hover:text-deepBlue-800">
-            <ArrowLeft className="w-5 h-5 mr-2" /><span className="font-medium">Back</span>
+  // ── Confirm the payment ─────────────────────────────────────────────────────
+  if (paymentStep === 'paymentDetails') {
+    return (
+      <Page>
+        <div className="max-w-lg">
+          <button
+            type="button"
+            onClick={() => setPaymentStep('selectGroup')}
+            disabled={processing}
+            className="inline-flex items-center gap-1 -ml-1 mb-3 text-sm font-semibold text-ink-soft hover:text-ink disabled:opacity-50"
+          >
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            Pay
           </button>
-          <h1 className="text-lg font-bold text-deepBlue-800">Make Contribution</h1>
-          <div className="w-16" />
-        </div>
+          <h1 className="text-[26px] leading-tight font-bold text-ink">Pay {naira(contributionAmount)}</h1>
+          <p className="mt-1 text-ink-soft">Your contribution to {selectedGroup?.name}</p>
 
-        {/* Wallet balance */}
-        <div className="bg-deepBlue-600 text-white rounded-xl p-3 mb-4">
-          <p className="text-deepBlue-100 text-sm mb-1">Wallet Balance</p>
-          <p className="text-xl font-bold">₦{availableBalance.toLocaleString()}</p>
-        </div>
+          <div className="mt-7 space-y-6">
+            {error && <Notice>{error}</Notice>}
+            {!myTurn && <Notice tone="warn">It’s not your turn to contribute to this group yet.</Notice>}
 
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" />
-            <p className="text-red-700 text-sm">{error}</p>
-          </div>
-        )}
+            <RadioList
+              legend="Pay from"
+              name="paymentMethod"
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              options={[
+                { value: 'wallet', label: 'Wallet', note: `${naira(availableBalance)} available` },
+                { value: 'card', label: 'Card', note: 'Secured by Paystack' },
+              ]}
+            />
 
-        {groups.length === 0 ? (
-          <div className="text-center py-12 bg-white rounded-xl border border-deepBlue-100">
-            <Users className="w-14 h-14 text-deepBlue-300 mx-auto mb-3" />
-            <h3 className="text-lg font-semibold text-deepBlue-800 mb-2">No Active Groups</h3>
-            <p className="text-deepBlue-600 mb-4">You don't have any active groups requiring contributions</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <h2 className="text-lg font-semibold text-deepBlue-800 mb-2">Select Group to Contribute</h2>
-            {groups.map(group => {
-              const isDue = group.nextContribution && new Date(group.nextContribution) <= new Date()
-              const myTurnForGroup = isMyTurn(group)
-              return (
-                <div key={group._id} onClick={() => handleGroupSelect(group)}
-                  className="bg-white rounded-xl p-3 shadow-sm border border-deepBlue-100 hover:shadow-md transition cursor-pointer">
-                  <div className="flex justify-between items-start mb-3">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <h3 className="font-semibold text-deepBlue-800">{group.name}</h3>
-                        {isDue && (
-                          <span className="px-2 py-0.5 bg-red-100 text-red-800 rounded-full text-xs font-medium">Due Now</span>
-                        )}
-                        {myTurnForGroup ? (
-                          <span className="px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-xs font-medium">Your Turn</span>
-                        ) : (
-                          <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full text-xs font-medium">Not Your Turn</span>
-                        )}
-                      </div>
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${
-                        group.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
-                      }`}>{group.status.charAt(0).toUpperCase() + group.status.slice(1)}</span>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xl font-bold text-deepBlue-800">₦{group.contributionAmount.toLocaleString()}</p>
-                      <p className="text-xs text-deepBlue-600">{group.frequency}</p>
-                    </div>
-                  </div>
-                  {group.nextContribution && (
-                    <div className="flex items-center gap-1 text-sm text-deepBlue-600">
-                      <Calendar className="w-4 h-4" />
-                      <span className={isDue ? 'text-red-600 font-medium' : ''}>
-                        {new Date(group.nextContribution).toLocaleDateString()}
-                      </span>
-                    </div>
-                  )}
-                  {myTurnForGroup && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleClaimPayout(group) }}
-                      disabled={processing}
-                      className="w-full mt-3 flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white py-2 rounded-lg font-semibold text-sm transition disabled:opacity-50"
-                    >
-                      <Gift className="w-4 h-4" />
-                      Claim Payout — ₦{(group.contributionAmount * group.maxMembers).toLocaleString()}
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  )
+            {paymentMethod === 'wallet' && (
+              hasEnoughBalance
+                ? <Facts rows={[
+                    ['Wallet now', naira(availableBalance)],
+                    ['This contribution', `−${naira(contributionAmount)}`],
+                    ['Wallet after', naira(availableBalance - contributionAmount)],
+                  ]} />
+                : (
+                  <Notice tone="warn">
+                    You need {naira(contributionAmount - availableBalance)} more in your wallet. Add money, or pay by card.
+                  </Notice>
+                )
+            )}
 
-  // ── Payment Details ─────────────────────────────────────────────────────────
-  const renderPaymentDetails = () => (
-    <div className="min-h-screen bg-deepBlue-50 pb-20">
-      <div className="container mx-auto px-3 py-4 max-w-xl">
-        <div className="flex items-center justify-between mb-4">
-          <button onClick={() => setPaymentStep('selectGroup')} disabled={processing}
-            className="flex items-center text-deepBlue-600 hover:text-deepBlue-800">
-            <ArrowLeft className="w-5 h-5 mr-2" /><span className="font-medium">Back</span>
-          </button>
-          <h1 className="text-lg font-bold text-deepBlue-800">Payment Details</h1>
-          <div className="w-16" />
-        </div>
-
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" />
-            <p className="text-red-700 text-sm">{error}</p>
-          </div>
-        )}
-
-
-
-        {/* Turn indicator */}
-        {!myTurn && (
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 mb-4 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-yellow-600 mt-0.5 flex-shrink-0" />
-            <p className="text-yellow-800 text-sm font-medium">It is not your turn to contribute to this group yet. Please wait for your turn.</p>
-          </div>
-        )}
-
-        {/* Payment method toggle */}
-        <div className="bg-white rounded-xl shadow-sm border border-deepBlue-100 p-4 mb-4">
-          <h2 className="text-lg font-semibold text-deepBlue-800 mb-3">Payment Method</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => setPaymentMethod('wallet')}
-              className={`p-3 rounded-lg border-2 flex flex-col items-center gap-2 transition ${
-                paymentMethod === 'wallet' ? 'border-deepBlue-600 bg-deepBlue-50' : 'border-deepBlue-200'
-              }`}>
-              <Wallet className={`w-6 h-6 ${paymentMethod === 'wallet' ? 'text-deepBlue-600' : 'text-deepBlue-400'}`} />
-              <span className={`text-sm font-semibold ${paymentMethod === 'wallet' ? 'text-deepBlue-800' : 'text-deepBlue-500'}`}>Wallet</span>
-              <span className="text-xs text-deepBlue-500">₦{availableBalance.toLocaleString()}</span>
-            </button>
-            <button onClick={() => setPaymentMethod('card')}
-              className={`p-3 rounded-lg border-2 flex flex-col items-center gap-2 transition ${
-                paymentMethod === 'card' ? 'border-deepBlue-600 bg-deepBlue-50' : 'border-deepBlue-200'
-              }`}>
-              <CreditCard className={`w-6 h-6 ${paymentMethod === 'card' ? 'text-deepBlue-600' : 'text-deepBlue-400'}`} />
-              <span className={`text-sm font-semibold ${paymentMethod === 'card' ? 'text-deepBlue-800' : 'text-deepBlue-500'}`}>Card (Paystack)</span>
-              <span className="text-xs text-deepBlue-500">Secured</span>
-            </button>
-          </div>
-          {paymentMethod === 'wallet' && !hasEnoughBalance && (
-            <p className="mt-3 text-sm text-red-600 bg-red-50 p-3 rounded-lg">
-              Insufficient balance. Available: ₦{availableBalance.toLocaleString()}, Required: ₦{contributionAmount.toLocaleString()}
-            </p>
-          )}
-        </div>
-
-        {/* Summary */}
-        <div className="bg-white rounded-xl shadow-sm border border-deepBlue-100 p-4 mb-4">
-          <h2 className="text-lg font-semibold text-deepBlue-800 mb-3">Payment Summary</h2>
-          <div className="space-y-3">
-            {[
-              ['Group', selectedGroup?.name],
-              ['Amount', `₦${selectedGroup?.contributionAmount.toLocaleString()}`],
-              ['Method', paymentMethod === 'wallet' ? 'Wallet Balance' : 'Card (Paystack)'],
-              ...(paymentMethod === 'wallet' ? [['Balance after', `₦${(availableBalance - contributionAmount).toLocaleString()}`]] : [])
-            ].map(([label, value]) => (
-              <div key={label} className="flex justify-between py-2 border-b border-deepBlue-100 last:border-0">
-                <span className="text-deepBlue-600">{label}</span>
-                <span className="font-semibold text-deepBlue-800">{value}</span>
-              </div>
-            ))}
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={handlePay} disabled={!canPay} busy={processing}>
+                {processing ? 'Paying' : `Pay ${naira(contributionAmount)}`}
+              </Button>
+              {paymentMethod === 'wallet' && !hasEnoughBalance && <Button to="/wallet?open=add" variant="secondary">Add money</Button>}
+            </div>
           </div>
         </div>
-
-        <button onClick={handlePay} disabled={!canPay}
-          className={`w-full py-3 rounded-lg font-semibold text-lg flex items-center justify-center gap-2 transition ${
-            canPay ? 'bg-deepBlue-600 hover:bg-deepBlue-700 text-white' : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-          }`}>
-          {processing ? <><LoadingSpinner size="sm" text="" /><span>Processing...</span></> : (
-            <><CreditCard className="w-5 h-5" /><span>Pay ₦{selectedGroup?.contributionAmount.toLocaleString()}</span></>
-          )}
-        </button>
-        {paymentMethod === 'card' && (
-          <p className="text-center text-sm text-deepBlue-500 mt-3 flex items-center justify-center gap-1">
-            <Shield className="w-4 h-4" /> Secured by Paystack
-          </p>
-        )}
-      </div>
-    </div>
-  )
-
-  // ── Success ─────────────────────────────────────────────────────────────────
-  const renderSuccess = () => (
-    <div className="min-h-screen bg-deepBlue-50 flex items-center justify-center px-3 pb-20">
-      <div className="bg-white rounded-xl shadow-lg border border-deepBlue-100 p-6 max-w-md w-full">
-        <div className="flex justify-center mb-4">
-          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center">
-            <CheckCircle className="w-10 h-10 text-green-500" />
-          </div>
-        </div>
-        <div className="text-center mb-4">
-          <h2 className="text-xl font-bold text-deepBlue-800 mb-2">
-            {successData?.isPayout ? 'Payout Received!' : 'Payment Successful!'}
-          </h2>
-          <p className="text-deepBlue-600">
-            {successData?.isPayout
-              ? `Your payout from ${selectedGroup?.name} has been credited to your wallet.`
-              : `Your contribution to ${selectedGroup?.name} has been processed.`}
-          </p>
-        </div>
-        {successData?.transaction && (
-          <div className="bg-deepBlue-50 rounded-lg p-3 mb-4 space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-deepBlue-600">Transaction ID</span><span className="font-medium">{successData.transaction.transactionId}</span></div>
-            <div className="flex justify-between"><span className="text-deepBlue-600">Amount</span><span className="font-medium">₦{successData.transaction.amount.toLocaleString()}</span></div>
-            <div className="flex justify-between"><span className="text-deepBlue-600">Status</span><span className="font-medium text-green-600">Completed</span></div>
-          </div>
-        )}
-        <div className="space-y-3">
-          <button onClick={() => navigate('/dashboard')} className="w-full bg-deepBlue-600 text-white py-3 rounded-lg font-semibold hover:bg-deepBlue-700">Back to Dashboard</button>
-          <button onClick={() => { setSelectedGroup(null); setPaymentStep('selectGroup'); setSuccessData(null); setError(null); fetchData() }}
-            className="w-full border-2 border-deepBlue-600 text-deepBlue-600 py-3 rounded-lg font-semibold hover:bg-deepBlue-50">
-            Make Another Payment
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-
-  switch (paymentStep) {
-    case 'paymentDetails': return renderPaymentDetails()
-    case 'paymentSuccess': return renderSuccess()
-    default: return renderSelectGroup()
+      </Page>
+    )
   }
+
+  // ── Receipt ─────────────────────────────────────────────────────────────────
+  const amount = successData?.transaction?.amount
+  return (
+    <Page>
+      <div className="max-w-lg">
+        <span className="flex items-center justify-center w-11 h-11 rounded-full bg-good text-white mb-4">
+          <Check className="w-6 h-6" strokeWidth={3} aria-hidden="true" />
+        </span>
+        <h1 className="text-[26px] leading-tight font-bold text-ink">
+          {successData?.isPayout ? `You collected ${naira(amount)}` : `You paid ${naira(amount)}`}
+        </h1>
+        <p className="mt-1 text-ink-soft">
+          {successData?.isPayout
+            ? `The payout from ${selectedGroup?.name} is in your wallet.`
+            : `Your contribution to ${selectedGroup?.name} is in.`}
+        </p>
+        {successData?.transaction && (
+          <Facts className="mt-7" rows={[
+            ['Group', selectedGroup?.name],
+            ['Amount', naira(amount)],
+            ['Transaction ID', successData.transaction.transactionId],
+            ['Wallet balance', successData.updatedWallet?.availableBalance !== undefined && naira(successData.updatedWallet.availableBalance)],
+          ].filter(([, value]) => value)} />
+        )}
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button to={`/groups/${selectedGroup?._id}`}>View group</Button>
+          <Button
+            variant="secondary"
+            onClick={() => { setSelectedGroup(null); setPaymentStep('selectGroup'); setSuccessData(null); setError(null); fetchData() }}
+          >
+            Back to Pay
+          </Button>
+        </div>
+      </div>
+    </Page>
+  )
 }
 
 export default Payment

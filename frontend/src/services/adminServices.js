@@ -2,31 +2,33 @@ import { api } from './api';
 
 /**
  * Admin Dashboard Services
+ *
+ * Every function returns the API envelope: { success, message, data }.
  */
 
 // Get dashboard statistics
 export const getDashboardStats = async (period = 'today') => {
   const response = await api.get(`/admin/dashboard/stats?period=${period}`);
-  return response.data;
+  return response;
 };
 
 // Get recent activities
 export const getRecentActivities = async (limit = 20, offset = 0) => {
   const response = await api.get(`/admin/dashboard/activities?limit=${limit}&offset=${offset}`);
-  return response.data;
+  return response;
 };
 
 // Get alerts
 export const getAlerts = async (severity = null) => {
   const url = severity ? `/admin/dashboard/alerts?severity=${severity}` : '/admin/dashboard/alerts';
   const response = await api.get(url);
-  return response.data;
+  return response;
 };
 
 // Dismiss alert
 export const dismissAlert = async (alertId) => {
   const response = await api.post(`/admin/dashboard/alerts/${alertId}/dismiss`);
-  return response.data;
+  return response;
 };
 
 /**
@@ -47,49 +49,49 @@ export const getUsers = async (params = {}) => {
   queryParams.append('offset', offset);
   
   const response = await api.get(`/admin/users?${queryParams.toString()}`);
-  return response.data;
+  return response;
 };
 
 // Get user by ID
 export const getUserById = async (userId) => {
   const response = await api.get(`/admin/users/${userId}`);
-  return response.data;
+  return response;
 };
 
 // Suspend user
 export const suspendUser = async (userId, reason) => {
   const response = await api.put(`/admin/users/${userId}/suspend`, { reason });
-  return response.data;
+  return response;
 };
 
 // Activate user
 export const activateUser = async (userId) => {
   const response = await api.put(`/admin/users/${userId}/activate`);
-  return response.data;
+  return response;
 };
 
 // Deactivate user
 export const deactivateUser = async (userId) => {
   const response = await api.put(`/admin/users/${userId}/deactivate`);
-  return response.data;
+  return response;
 };
 
 // Approve KYC
 export const approveKyc = async (userId) => {
   const response = await api.put(`/admin/users/${userId}/kyc/approve`);
-  return response.data;
+  return response;
 };
 
 // Reject KYC
 export const rejectKyc = async (userId, reason) => {
   const response = await api.put(`/admin/users/${userId}/kyc/reject`, { reason });
-  return response.data;
+  return response;
 };
 
 // Get pending KYC users
 export const getPendingKyc = async (limit = 20, offset = 0) => {
   const response = await api.get(`/admin/users/kyc/pending?limit=${limit}&offset=${offset}`);
-  return response.data;
+  return response;
 };
 
 /**
@@ -109,25 +111,25 @@ export const getGroups = async (params = {}) => {
   queryParams.append('offset', offset);
   
   const response = await api.get(`/admin/groups?${queryParams.toString()}`);
-  return response.data;
+  return response;
 };
 
 // Get group by ID
 export const getGroupById = async (groupId) => {
   const response = await api.get(`/admin/groups/${groupId}`);
-  return response.data;
+  return response;
 };
 
 // Update group status
 export const updateGroupStatus = async (groupId, status) => {
   const response = await api.put(`/admin/groups/${groupId}/status`, { status });
-  return response.data;
+  return response;
 };
 
 // Update group settings
 export const updateGroupSettings = async (groupId, settings) => {
   const response = await api.put(`/admin/groups/${groupId}/settings`, settings);
-  return response.data;
+  return response;
 };
 
 const adminServices = {

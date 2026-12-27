@@ -1,18 +1,18 @@
 // frontend/src/pages/GroupChat.jsx
 
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Send, Info, Smile, Paperclip, MoreVertical, Check, CheckCheck } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
+import { ChevronLeft, Send, Check, CheckCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import groupService from '../services/groupServices'
+import Button from '../components/ui/Button'
+import { RowsSkeleton } from '../components/ui/States'
+import ChatList, { ChatFrame } from '../components/groups/ChatList'
+import { initials, plural } from '../utils/format'
 
 // ─── Mock data (replace with real API / WebSocket) ────────────────────────────
 
-const MOCK_GROUP = {
-  _id: '1',
-  name: 'Lagos Savers Club',
-  members: [{ _id: 'u1' }, { _id: 'u2' }, { _id: 'u3' }],
-  status: 'active',
-}
+const MOCK_ME = 'u1' // the sample message sent by the signed-in member
 
 const MOCK_MESSAGES = [
   {
@@ -104,146 +104,82 @@ function shouldShowDateDivider(messages, index) {
   )
 }
 
-const AVATAR_COLORS = [
-  'bg-deepBlue-500', 'bg-purple-500', 'bg-emerald-500',
-  'bg-amber-500', 'bg-rose-500', 'bg-cyan-500',
-]
-
-function getAvatarColor(name) {
-  let hash = 0
-  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
-}
-
-function getInitials(name) {
-  return name
-    .split(' ')
-    .map(n => n[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2)
-}
-
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function DateDivider({ label }) {
-  return (
-    <div className="flex items-center gap-3 my-4">
-      <div className="flex-1 h-px bg-deepBlue-100" />
-      <span className="text-xs font-medium text-deepBlue-400 px-2 select-none">{label}</span>
-      <div className="flex-1 h-px bg-deepBlue-100" />
-    </div>
-  )
-}
+const DateDivider = ({ label }) => (
+  <p className="my-5 text-center text-sm font-semibold text-ink-soft">{label}</p>
+)
 
-function SystemMessage({ content }) {
-  return (
-    <div className="flex justify-center my-2">
-      <div className="flex items-center gap-1.5 bg-deepBlue-50 border border-deepBlue-100 text-deepBlue-500 text-xs px-3 py-1.5 rounded-full">
-        <Info className="w-3 h-3 flex-shrink-0" />
-        <span>{content}</span>
-      </div>
-    </div>
-  )
-}
+const SystemMessage = ({ content }) => (
+  <p className="my-3 text-center text-sm text-ink-soft">{content}</p>
+)
 
-function ReactionPill({ emoji, count }) {
-  return (
-    <button className="flex items-center gap-1 bg-white border border-deepBlue-100 rounded-full px-2 py-0.5 text-xs hover:bg-deepBlue-50 transition">
-      <span>{emoji}</span>
-      <span className="text-deepBlue-600 font-medium">{count}</span>
-    </button>
-  )
-}
-
-function MessageBubble({ message, isOwn, showAvatar, currentUserId }) {
-  const readCount = message.readBy.length
-
-  return (
-    <div className={`flex items-start gap-2 mb-1 ${isOwn ? 'flex-row-reverse' : 'flex-row'}`}>
-      {/* Avatar slot */}
-      <div className="w-8 flex-shrink-0">
-        {!isOwn && showAvatar ? (
-          <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ${getAvatarColor(message.senderName)}`}
-          >
-            {getInitials(message.senderName)}
-          </div>
-        ) : !isOwn ? (
-          <div className="w-8 h-8" />
-        ) : null}
-      </div>
-
-      {/* Content */}
-      <div className={`max-w-[70%] flex flex-col gap-1 ${isOwn ? 'items-end' : 'items-start'}`}>
-        {/* Sender name */}
-        {!isOwn && showAvatar && (
-          <span className={`text-xs font-semibold ml-1 ${getAvatarColor(message.senderName).replace('bg-', 'text-')}`}>
-            {message.senderName}
+const Message = ({ message, isOwn, startsRun }) => (
+  <div className={`flex gap-2.5 ${startsRun ? 'mt-4' : 'mt-1'} ${isOwn ? 'justify-end' : ''}`}>
+    {!isOwn && (
+      <span className="w-8 flex-shrink-0">
+        {startsRun && (
+          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-primary-100 text-primary-800 text-xs font-bold" aria-hidden="true">
+            {initials(message.senderName)}
           </span>
         )}
-
-        {/* Bubble */}
-        <div
-          className={`rounded-2xl px-4 py-2.5 ${
-            isOwn
-              ? 'bg-deepBlue-600 text-white rounded-br-sm'
-              : 'bg-white border border-deepBlue-100 text-deepBlue-800 rounded-bl-sm'
-          }`}
-        >
-          <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
-
-          {/* Meta row */}
-          <div className={`flex items-center gap-1 mt-1 justify-end`}>
-            {message.isEdited && (
-              <span className={`text-[10px] italic ${isOwn ? 'text-white/60' : 'text-deepBlue-400'}`}>
-                edited
-              </span>
-            )}
-            <span className={`text-[10px] ${isOwn ? 'text-white/70' : 'text-deepBlue-400'}`}>
-              {formatTime(message.createdAt)}
-            </span>
-            {isOwn && (
-              readCount > 0
-                ? <CheckCheck className="w-3 h-3 text-deepBlue-300" />
-                : <Check className="w-3 h-3 text-white/60" />
-            )}
-          </div>
-        </div>
-
-        {/* Reactions */}
-        {message.reactions.length > 0 && (
-          <div className={`flex flex-wrap gap-1 ${isOwn ? 'justify-end' : 'justify-start'} px-1`}>
-            {message.reactions.map(r => (
-              <ReactionPill key={r.emoji} emoji={r.emoji} count={r.users.length} />
-            ))}
-          </div>
-        )}
+      </span>
+    )}
+    <div className={`max-w-[80%] sm:max-w-[65%] flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
+      {!isOwn && startsRun && <p className="mb-1 text-sm font-semibold text-ink">{message.senderName}</p>}
+      <div className={`px-3.5 py-2 rounded-2xl ${isOwn ? 'bg-primary-600 text-white rounded-br-md' : 'bg-wash text-ink rounded-bl-md'}`}>
+        <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
       </div>
+      <p className="mt-1 flex items-center gap-1.5 text-[13px] text-ink-soft">
+        {message.reactions.map((r) => (
+          <span key={r.emoji}>{r.emoji} {r.users.length}</span>
+        ))}
+        {message.isEdited && <span>Edited</span>}
+        <span>{formatTime(message.createdAt)}</span>
+        {isOwn && (
+          message.readBy.length > 0
+            ? <CheckCheck className="w-3.5 h-3.5 text-primary-600" aria-label="Read" />
+            : <Check className="w-3.5 h-3.5" aria-label="Sent" />
+        )}
+      </p>
     </div>
-  )
-}
+  </div>
+)
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const GroupChat = () => {
   const { id } = useParams()
-  const navigate = useNavigate()
   const { user } = useAuth()
 
-  const currentUserId = user?._id || 'u1' // fallback for mock
+  const currentUserId = user?._id || MOCK_ME // fallback for mock
 
-  const [group] = useState(MOCK_GROUP)
+  const [groups, setGroups] = useState(null)
   const [messages, setMessages] = useState(MOCK_MESSAGES)
   const [inputText, setInputText] = useState('')
   const [isSending, setIsSending] = useState(false)
 
-  const messagesEndRef = useRef(null)
+  useEffect(() => {
+    groupService.getUserGroups()
+      .then((response) => setGroups(response.data.groups || []))
+      .catch(() => setGroups([]))
+  }, [])
+
+  const group = groups?.find((g) => g._id === id)
+
+  // Switching between chats keeps this page mounted, so start each one fresh
+  useEffect(() => {
+    setMessages(MOCK_MESSAGES)
+    setInputText('')
+  }, [id])
+
+  const listRef = useRef(null)
   const inputRef = useRef(null)
 
   // Scroll to bottom on new messages
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const list = listRef.current
+    if (list) list.scrollTop = list.scrollHeight
   }, [messages])
 
   const handleSend = useCallback(async () => {
@@ -280,104 +216,59 @@ const GroupChat = () => {
     }
   }
 
+  const senderId = (message) => (message.sender._id === MOCK_ME ? currentUserId : message.sender._id)
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-deepBlue-50">
-      {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex items-center gap-3 px-4 py-3 bg-white border-b border-deepBlue-100 shadow-sm flex-shrink-0">
-        <button
-          onClick={() => navigate(-1)}
-          className="p-2 rounded-lg hover:bg-deepBlue-50 text-deepBlue-600 transition"
-          title="Go back"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+    <ChatFrame list={groups === null ? <div className="px-4"><RowsSkeleton /></div> : groups.length > 0 && <ChatList groups={groups} activeId={id} />}>
+      <header className="flex items-center gap-2 h-16 pl-2 pr-4 lg:px-6 border-b border-line flex-shrink-0">
+        <Link to="/chats" aria-label="All chats" className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-soft hover:bg-wash">
+          <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+        </Link>
+        <div className="flex-1 min-w-0">
+          <h2 className="text-[17px] leading-tight font-bold text-ink truncate">{group?.name || 'Group chat'}</h2>
+          {group && <p className="text-sm text-ink-soft">{plural(group.members?.length ?? 0, 'member')}</p>}
+        </div>
+        <Button to={`/groups/${id}`} size="sm" variant="secondary">View group</Button>
+      </header>
 
-        {/* Group info */}
-        <button
-          className="flex items-center gap-3 flex-1 min-w-0 text-left hover:bg-deepBlue-50 rounded-lg px-2 py-1 transition"
-          onClick={() => navigate(`/groups/${id}`)}
-        >
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-deepBlue-500 to-purple-600 flex items-center justify-center flex-shrink-0">
-            <span className="text-white text-sm font-bold">
-              {group.name.charAt(0)}
-            </span>
-          </div>
-          <div className="min-w-0">
-            <p className="font-semibold text-deepBlue-800 truncate">{group.name}</p>
-            <p className="text-xs text-deepBlue-500">{group.members.length} members</p>
-          </div>
-        </button>
-
-        <button
-          onClick={() => navigate(`/groups/${id}`)}
-          className="p-2 rounded-lg hover:bg-deepBlue-50 text-deepBlue-500 transition"
-          title="View group details"
-        >
-          <Info className="w-5 h-5" />
-        </button>
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto" role="log" aria-label="Messages">
+        <div className="max-w-3xl mx-auto px-4 lg:px-6 py-2 pb-6">
+          {messages.map((msg, index) => {
+            const previous = messages[index - 1]
+            return (
+              <React.Fragment key={msg._id}>
+                {shouldShowDateDivider(messages, index) && <DateDivider label={formatDateDivider(msg.createdAt)} />}
+                {msg.messageType === 'system' ? (
+                  <SystemMessage content={msg.content} />
+                ) : (
+                  <Message
+                    message={msg}
+                    isOwn={senderId(msg) === currentUserId}
+                    startsRun={!previous || previous.messageType === 'system' || senderId(previous) !== senderId(msg)}
+                  />
+                )}
+              </React.Fragment>
+            )
+          })}
+        </div>
       </div>
 
-      {/* ── Messages ────────────────────────────────────────────────────── */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-0.5">
-        {messages.map((msg, index) => (
-          <div key={msg._id}>
-            {shouldShowDateDivider(messages, index) && (
-              <DateDivider label={formatDateDivider(msg.createdAt)} />
-            )}
-            {msg.messageType === 'system' ? (
-              <SystemMessage content={msg.content} />
-            ) : (
-              <MessageBubble
-                message={msg}
-                isOwn={msg.sender._id === currentUserId}
-                showAvatar={
-                  index === 0 ||
-                  messages[index - 1].sender._id !== msg.sender._id ||
-                  messages[index - 1].messageType === 'system'
-                }
-                currentUserId={currentUserId}
-              />
-            )}
-          </div>
-        ))}
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* ── Input Bar ───────────────────────────────────────────────────── */}
-      <div className="flex items-end gap-2 px-4 py-3 bg-white border-t border-deepBlue-100 flex-shrink-0">
-        <button className="p-2 text-deepBlue-400 hover:text-deepBlue-600 transition flex-shrink-0">
-          <Paperclip className="w-5 h-5" />
-        </button>
-
-        <div className="flex-1 flex items-end bg-deepBlue-50 border border-deepBlue-200 rounded-2xl px-4 py-2.5 gap-2 focus-within:border-deepBlue-400 transition">
+      <div className="border-t border-line flex-shrink-0">
+        <div className="max-w-3xl mx-auto flex items-end gap-2 px-4 lg:px-6 py-3">
           <textarea
             ref={inputRef}
-            className="flex-1 bg-transparent text-sm text-deepBlue-800 placeholder-deepBlue-400 resize-none outline-none max-h-32 leading-relaxed"
-            placeholder="Type a message…"
+            aria-label="Message"
+            placeholder="Write a message"
             value={inputText}
-            onChange={e => setInputText(e.target.value)}
+            onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={1}
-            style={{ minHeight: '22px' }}
+            className="flex-1 min-h-[44px] max-h-32 px-3 py-2.5 rounded-lg border border-line-strong text-[15px] leading-snug text-ink placeholder:text-ink-soft resize-none [field-sizing:content] focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
           />
-          <button className="p-1 text-deepBlue-400 hover:text-deepBlue-600 transition flex-shrink-0 self-end">
-            <Smile className="w-5 h-5" />
-          </button>
+          <Button onClick={handleSend} disabled={!inputText.trim() || isSending} icon={Send}>Send</Button>
         </div>
-
-        <button
-          onClick={handleSend}
-          disabled={!inputText.trim() || isSending}
-          className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition ${
-            inputText.trim() && !isSending
-              ? 'bg-deepBlue-600 hover:bg-deepBlue-700 text-white shadow-sm'
-              : 'bg-deepBlue-200 text-deepBlue-400 cursor-not-allowed'
-          }`}
-        >
-          <Send className="w-4 h-4" />
-        </button>
       </div>
-    </div>
+    </ChatFrame>
   )
 }
 

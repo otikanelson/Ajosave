@@ -1,20 +1,75 @@
+// frontend/src/pages/Dashboard.jsx
+
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import {
-  Users, Calendar, Plus, CreditCard,
-  Wallet, Building2, List, MessageCircle, LogIn,
-  ArrowDown, ArrowUp, Bell, EyeOff, Eye,
-} from 'lucide-react'
 import groupService from '../services/groupServices'
 import walletService from '../services/walletServices'
-import LoadingSpinner from '../components/common/LoadingSpinner'
+import Button, { IconButton } from '../components/ui/Button'
+import { Page, PageHeader, Section, TextLink, Facts } from '../components/ui/Page'
+import { PageSkeleton, ErrorState, EmptyState } from '../components/ui/States'
+import { RotationCard } from '../components/groups/Rotation'
+import GroupRow from '../components/groups/GroupRow'
+import TransactionList from '../components/Wallet/TransactionList'
+import { naira, dueText, frequencyText } from '../utils/format'
+import { isMyTurn, potSize, groupStage, myStanding } from '../utils/rotation'
 
 const getGreeting = () => {
   const h = new Date().getHours()
-  if (h < 12) return 'Good Morning'
-  if (h < 18) return 'Good Afternoon'
-  return 'Good Evening'
+  if (h < 12) return 'Good morning'
+  if (h < 18) return 'Good afternoon'
+  return 'Good evening'
+}
+
+/** The one group that needs attention first, as a thrift card. */
+const FeaturedGroup = ({ group, user }) => {
+  const myTurn = isMyTurn(group, user)
+  const pot = potSize(group)
+  const stillToCome = Math.max(0, pot - (group.totalPool || 0))
+
+  return (
+    <section className="border border-primary-600 rounded-xl overflow-hidden" aria-label={group.name}>
+      <div className="bg-primary-600 text-white px-5 h-12 flex items-center justify-between gap-4">
+        <Link to={`/groups/${group._id}`} className="font-bold text-[17px] truncate hover:underline underline-offset-4 focus-visible:outline-white">{group.name}</Link>
+        <span className="font-semibold whitespace-nowrap">{groupStage(group)}</span>
+      </div>
+
+      <div className="p-5">
+        {myTurn ? (
+          <>
+            <h2 className="text-[26px] leading-tight font-bold text-ink">It’s your turn to collect {naira(pot)}</h2>
+            <p className="mt-1.5 text-ink-soft">
+              {stillToCome === 0
+                ? 'Everyone has paid in. You can collect now.'
+                : `${naira(group.totalPool)} is in so far. You can collect when the last ${naira(stillToCome)} arrives.`}
+            </p>
+          </>
+        ) : (
+          <>
+            <h2 className="text-[26px] leading-tight font-bold text-ink">
+              {group.nextContribution
+                ? `${naira(group.contributionAmount)} is due ${dueText(group.nextContribution)}`
+                : `${naira(group.contributionAmount)} ${frequencyText(group.frequency)}`}
+            </h2>
+            <p className="mt-1.5 text-ink-soft">{myStanding(group, user)}. The full payout is {naira(pot)}.</p>
+          </>
+        )}
+
+        <div className="my-5"><RotationCard group={group} user={user} /></div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {myTurn
+            ? <Button to="/payment">{stillToCome === 0 ? `Collect ${naira(pot)}` : `Pay ${naira(group.contributionAmount)}`}</Button>
+            : <Button to={`/groups/${group._id}`}>View group</Button>}
+          <Button to={`/groups/${group._id}/chat`} variant="secondary">Open chat</Button>
+          {myTurn && group.nextContribution && (
+            <p className="sm:ml-auto text-ink-soft">Your {naira(group.contributionAmount)} is due {dueText(group.nextContribution)}</p>
+          )}
+        </div>
+      </div>
+    </section>
+  )
 }
 
 const Dashboard = () => {
@@ -53,243 +108,95 @@ const Dashboard = () => {
     if (!authLoading && !isAuthenticated) navigate('/auth')
   }, [isAuthenticated, authLoading, navigate])
 
-
-  const activeGroups = groups.filter(g => g.status === 'active')
-  const pendingGroups = groups.filter(g => g.status === 'pending')
-  const nextPayout = activeGroups.filter(g => g.nextPayout)
-    .sort((a, b) => new Date(a.nextPayout) - new Date(b.nextPayout))[0]
-  const upcomingContributions = activeGroups.filter(g => g.nextContribution)
-    .sort((a, b) => new Date(a.nextContribution) - new Date(b.nextContribution)).slice(0, 3)
-
-  const getStatusColor = (s) => {
-    switch (s) {
-      case 'active': return 'bg-green-100 text-green-800'
-      case 'pending': return 'bg-yellow-100 text-yellow-800'
-      case 'completed': return 'bg-deepBlue-100 text-deepBlue-800'
-      default: return 'bg-gray-100 text-gray-800'
-    }
-  }
-
-  const quickActions = [
-    { icon: Plus, label: 'Create Group', onClick: () => navigate('/groups/create') },
-    { icon: LogIn, label: 'Join Group', onClick: () => navigate('/groups/join') },
-    { icon: CreditCard, label: 'Make Payment', onClick: () => navigate('/payment') },
-    { icon: Wallet, label: 'Wallet', onClick: () => navigate('/wallet') },
-    { icon: Building2, label: 'Add Bank', onClick: () => navigate('/wallet') },
-    { icon: Users, label: 'My Groups', onClick: () => navigate('/groups') },
-    { icon: List, label: 'Transactions', onClick: () => navigate('/wallet') },
-    { icon: MessageCircle, label: 'Group Chat', onClick: () => navigate('/chats') },
-  ]
-
-  if (authLoading || loading) {
-    return (
-      <div className="min-h-screen bg-deepBlue-50 flex items-center justify-center">
-        <LoadingSpinner size="lg" text="Loading dashboard..." />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-deepBlue-50 flex items-center justify-center p-3">
-        <div className="text-center">
-          <p className="text-red-600 mb-3">{error}</p>
-          <button onClick={fetchDashboardData} className="bg-deepBlue-600 text-white px-4 py-2 rounded-lg hover:bg-deepBlue-700">
-            Try Again
-          </button>
-        </div>
-      </div>
-    )
-  }
-
+  if (authLoading || loading) return <PageSkeleton label="Loading your dashboard" />
+  if (error) return <ErrorState title="Your dashboard didn’t load" message={error} onRetry={fetchDashboardData} />
   if (!user) return null
 
+  // My turn first, then whichever contribution is due soonest
+  const activeGroups = groups
+    .filter((g) => g.status === 'active')
+    .sort((a, b) =>
+      isMyTurn(b, user) - isMyTurn(a, user) ||
+      new Date(a.nextContribution || 8.64e15) - new Date(b.nextContribution || 8.64e15))
+  const featured = activeGroups[0]
+  const pendingGroups = groups.filter((g) => g.status === 'pending')
+  const otherGroups = [...activeGroups.slice(1), ...pendingGroups, ...groups.filter((g) => !['active', 'pending'].includes(g.status))].slice(0, 4)
+
+  const money = (value) => (showBalance ? naira(value) : '₦••••••')
+
+  const groupList = (
+    <Section title={featured ? 'Your other groups' : 'Your groups'} action={<TextLink to="/groups">See all</TextLink>}>
+      <ul className="border-t border-line">
+        {otherGroups.map((group) => <GroupRow key={group._id} group={group} user={user} />)}
+      </ul>
+    </Section>
+  )
+
   return (
-    <div className="min-h-screen bg-deepBlue-50 pb-24">
-      <div className="container mx-auto py-3 px-3 sm:px-4 lg:px-10 max-w-5xl">
-        {/* Greeting */}
-        <div className="mb-3">
-          <p className="text-deepBlue-500 text-xs">{getGreeting()},</p>
-          <p className="text-lg font-bold text-deepBlue-800">{user?.firstName} 👋</p>
-        </div>
-
-        {/* Balance Card */}
-        <div className="rounded-xl p-3 sm:p-4 text-white mb-3 shadow-lg bg-deepBlue-600">
-          <div className="flex justify-between items-start mb-3">
-            <div className="flex-1">
-              <p className="text-deepBlue-200 text-xs mb-1">Total Balance</p>
-              <div className="flex items-center space-x-2">
-                <h2 className="text-xl sm:text-2xl font-bold">
-                  {showBalance ? `₦${wallet?.totalBalance?.toLocaleString() || '0.00'}` : '₦ *****'}
-                </h2>
-                <button onClick={() => setShowBalance(!showBalance)} className="text-deepBlue-200 hover:text-white transition">
-                  {showBalance ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-deepBlue-200 text-xs mb-1">Active Groups</p>
-              <p className="text-xl sm:text-2xl font-bold">{activeGroups.length}</p>
-              {pendingGroups.length > 0 && (
-                <p className="text-deepBlue-300 text-xs mt-1">{pendingGroups.length} pending</p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm border-t border-deepBlue-400 border-opacity-40 pt-3">
-            {[
-              { label: 'Locked', key: 'lockedBalance' },
-              { label: 'Contributed', key: 'totalContributions' },
-              { label: 'Received', key: 'totalPayouts' },
-            ].map(({ label, key }) => (
-              <div key={key}>
-                <p className="text-deepBlue-200 text-xs">{label}</p>
-                <p className="font-semibold text-sm">
-                  {showBalance ? `₦${wallet?.[key]?.toLocaleString() || '0.00'}` : '****'}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          {nextPayout && (
-            <div className="flex justify-between items-center pt-3 mt-2 border-t border-deepBlue-400 border-opacity-40">
-              <div>
-                <p className="text-deepBlue-200 text-xs">Next Payout</p>
-                <p className="font-semibold text-sm">{new Date(nextPayout.nextPayout).toLocaleDateString()}</p>
-                <p className="text-deepBlue-300 text-xs">{nextPayout.name}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-deepBlue-200 text-xs">Amount</p>
-                <p className="font-semibold text-sm">₦{(nextPayout.contributionAmount * nextPayout.maxMembers).toLocaleString()}</p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Quick Actions */}
-        <div className="mb-3">
-          <h3 className="text-sm font-bold text-deepBlue-800 mb-2">Quick Actions</h3>
-          <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-            {quickActions.map(({ icon: Icon, label, onClick }) => (
-              <button key={label} onClick={onClick}
-                className="bg-white rounded-lg p-2 shadow-sm border border-deepBlue-100 hover:shadow-md transition flex flex-col items-center gap-1.5">
-                <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ backgroundColor: '#3d71d915' }}>
-                  <Icon className="w-4 h-4" style={{ color: '#3d71d9' }} />
-                </div>
-                <span className="text-xs font-medium text-deepBlue-700 text-center leading-tight">{label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Main content — stacks on mobile, side-by-side on md+ */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {/* My Groups */}
-          <div>
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="text-sm font-bold text-deepBlue-800">My Groups</h3>
-              <button onClick={() => navigate('/groups')} className="text-xs font-medium" style={{ color: '#3d71d9' }}>View All</button>
-            </div>
-            {groups.length === 0 ? (
-              <div className="text-center py-6 bg-white rounded-xl border border-deepBlue-100">
-                <Users className="w-10 h-10 text-deepBlue-300 mx-auto mb-2" />
-                <p className="text-deepBlue-600 mb-3 text-sm">No groups yet</p>
-                <div className="flex justify-center space-x-2">
-                  <button onClick={() => navigate('/groups/create')} className="text-white text-xs px-3 py-1.5 rounded-lg" style={{ backgroundColor: '#3d71d9' }}>Create</button>
-                  <button onClick={() => navigate('/groups/join')} className="text-xs px-3 py-1.5 rounded-lg border" style={{ borderColor: '#3d71d9', color: '#3d71d9' }}>Join</button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {groups.slice(0, 3).map((group) => (
-                  <div key={group._id} onClick={() => navigate(`/groups/${group._id}`)}
-                    className="bg-white rounded-lg p-3 shadow-sm border border-deepBlue-100 hover:shadow-md transition cursor-pointer">
-                    <div className="flex items-center space-x-3">
-                      <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#3d71d915' }}>
-                        <Users className="w-4 h-4" style={{ color: '#3d71d9' }} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h4 className="font-semibold text-deepBlue-800 truncate text-sm">{group.name}</h4>
-                        <p className="text-xs text-deepBlue-500">
-                          {group.members.length}/{group.maxMembers} members · ₦{group.contributionAmount.toLocaleString()}/{group.frequency}
-                        </p>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium flex-shrink-0 ${getStatusColor(group.status)}`}>
-                        {group.status.charAt(0).toUpperCase() + group.status.slice(1)}
-                      </span>
-                    </div>
-                    {group.nextContribution && group.status === 'active' && (
-                      <div className="flex items-center space-x-1 text-xs text-deepBlue-500 mt-2 pt-2 border-t border-deepBlue-50">
-                        <Calendar className="w-3 h-3" />
-                        <span>Next: {new Date(group.nextContribution).toLocaleDateString()}</span>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Recent Transactions */}
-          <div>
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="text-sm font-bold text-deepBlue-800">Recent Transactions</h3>
-              <button onClick={() => navigate('/wallet')} className="text-xs font-medium" style={{ color: '#3d71d9' }}>View All</button>
-            </div>
-            {recentTransactions.length === 0 ? (
-              <div className="text-center py-12 bg-white rounded-xl border border-deepBlue-100">
-                <List className="w-10 h-10 text-deepBlue-300 mx-auto mb-2" />
-                <p className="text-deepBlue-500 text-sm">No transactions yet</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {recentTransactions.map((tx) => (
-                  <div key={tx._id} className="bg-white rounded-lg p-3 border border-deepBlue-100 flex items-center space-x-3">
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${tx.type === 'payout' ? 'bg-green-100' : 'bg-red-100'}`}>
-                      {tx.type === 'payout'
-                        ? <ArrowDown className="w-4 h-4 text-green-600" />
-                        : <ArrowUp className="w-4 h-4 text-red-600" />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-deepBlue-800 text-sm capitalize">{tx.type}</p>
-                      <p className="text-xs text-deepBlue-500">{new Date(tx.createdAt).toLocaleDateString()}</p>
-                    </div>
-                    <p className={`font-bold text-sm flex-shrink-0 ${tx.type === 'payout' ? 'text-green-600' : 'text-red-600'}`}>
-                      {tx.type === 'payout' ? '+' : '-'}₦{tx.amount?.toLocaleString()}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Upcoming Contributions Alert */}
-        {upcomingContributions.length > 0 && (
-          <div className="bg-deepBlue-50 border border-deepBlue-200 rounded-xl p-3 mt-3">
-            <div className="flex items-start space-x-3">
-              <Bell className="w-5 h-5 text-deepBlue-600 flex-shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <h3 className="font-semibold text-deepBlue-800 mb-1 text-sm">Upcoming Contributions</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {upcomingContributions.map((group) => (
-                    <div key={group._id} className="flex justify-between items-center text-xs">
-                      <span className="text-deepBlue-700">{group.name}</span>
-                      <span className="font-medium text-deepBlue-800">
-                        ₦{group.contributionAmount.toLocaleString()} · {new Date(group.nextContribution).toLocaleDateString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <button onClick={() => navigate('/payment')} className="mt-1 text-xs font-medium text-deepBlue-800 underline">
-                  Make Payment →
-                </button>
-              </div>
-            </div>
-          </div>
+    <Page>
+      <PageHeader
+        title={`${getGreeting()}, ${user.firstName}`}
+        actions={groups.length > 0 && (
+          <>
+            <Button to="/groups/join" variant="secondary">Join a group</Button>
+            <Button to="/groups/create" variant="secondary">Create a group</Button>
+          </>
         )}
+      />
+
+      {/* On phones: what needs doing, then money, then the rest. On desktop the same four sit two by two. */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-x-14 gap-y-10 items-start">
+        {featured && <FeaturedGroup group={featured} user={user} />}
+
+        {groups.length === 0 && (
+          <EmptyState
+            title="Start with a savings group"
+            actions={
+              <>
+                <Button to="/groups/create">Create a group</Button>
+                <Button to="/groups/join" variant="secondary">Join with a code</Button>
+              </>
+            }
+          >
+            Members pay in the same amount each round, and one person collects the full pot. Create your own group, or join one with a code from its admin.
+          </EmptyState>
+        )}
+
+        {groups.length > 0 && !featured && groupList}
+
+        <Section
+          title="Wallet"
+          className="lg:col-start-2"
+          action={
+            <IconButton
+              icon={showBalance ? EyeOff : Eye}
+              label={showBalance ? 'Hide amounts' : 'Show amounts'}
+              onClick={() => setShowBalance(!showBalance)}
+              className="-mr-2.5"
+            />
+          }
+        >
+          <p className="text-ink-soft">Available to use</p>
+          <p className="text-[30px] leading-tight font-bold text-ink">{money(wallet?.availableBalance)}</p>
+          <Facts className="mt-4" rows={[
+            ['Locked', money(wallet?.lockedBalance)],
+            ['Total balance', money(wallet?.totalBalance)],
+          ]} />
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button to="/wallet?open=add" size="sm" variant="secondary">Add money</Button>
+            <Button to="/wallet?open=withdraw" size="sm" variant="secondary">Withdraw</Button>
+          </div>
+        </Section>
+
+        {featured && otherGroups.length > 0 && groupList}
+
+        <Section title="Recent activity" className="lg:col-start-2" action={recentTransactions.length > 0 && <TextLink to="/wallet">See all</TextLink>}>
+          {recentTransactions.length === 0
+            ? <p className="py-3 border-t border-line text-ink-soft">Payments and payouts will show here.</p>
+            : <TransactionList transactions={recentTransactions} />}
+        </Section>
       </div>
-    </div>
+    </Page>
   )
 }
 

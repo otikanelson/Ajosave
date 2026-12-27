@@ -37,6 +37,14 @@ export default {
           800: '#163a82',
           900: '#0e2657',
         },
+        // Dashboard neutrals and signals. Blue is for actions and "you";
+        // text, lines and surfaces stay neutral so the numbers stand out.
+        ink:  { DEFAULT: '#1B2536', soft: '#56617A' },
+        line: { DEFAULT: '#E2E6EC', strong: '#C5CDD9' },
+        wash: '#F6F7F9',
+        good: '#0B7A4B', // money in, finished
+        due:  '#9A5200', // due soon, waiting
+        bad:  '#BE3A2B', // failed, missed, errors
       },
       keyframes: {
         'slide-in': {
