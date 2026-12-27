@@ -1,15 +1,25 @@
 const { body, validationResult } = require('express-validator');
 const config = require('../config/config');
 
+// Lower-case the address and change nothing else. The defaults also strip the dots
+// from Gmail addresses, so the saved email no longer matched what people typed.
+const EMAIL_RULES = {
+  gmail_remove_dots: false,
+  gmail_remove_subaddress: false,
+  gmail_convert_googlemaildotcom: false,
+  outlookdotcom_remove_subaddress: false,
+  yahoo_remove_subaddress: false,
+  icloud_remove_subaddress: false
+};
+
 const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     const formattedErrors = errors.array().map(error => ({
       field: error.path || error.param,
-      message: error.msg,
-      value: error.value
+      message: error.msg
     }));
-    console.error('Validation errors:', formattedErrors);
+    console.error('Validation errors:', formattedErrors.map(e => e.field).join(', '));
     return res.status(400).json({
       success: false,
       message: 'Validation failed',
@@ -30,28 +40,27 @@ const validateRegistration = [
 
   body('email').trim().notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail()
+    .normalizeEmail(EMAIL_RULES)
     .isLength({ max: 100 }).withMessage('Email must not exceed 100 characters'),
 
   body('phoneNumber').trim().notEmpty().withMessage('Phone number is required')
     .matches(config.validation.phoneNumber.pattern)
     .withMessage('Please provide a valid Nigerian phone number (e.g., +2348012345678)'),
 
-  body('bvn').trim().notEmpty().withMessage('BVN is required')
-    .matches(config.validation.bvn.pattern).withMessage('BVN must be exactly 11 digits')
-    .isLength({ min: 11, max: 11 }).withMessage('BVN must be exactly 11 digits'),
+  // BVN and NIN are optional while identity checks are a prototype
+  body('bvn').optional({ values: 'falsy' }).trim()
+    .matches(config.validation.bvn.pattern).withMessage('BVN must be exactly 11 digits'),
 
-  body('nin').trim().notEmpty().withMessage('NIN is required')
-    .matches(config.validation.nin.pattern).withMessage('NIN must be exactly 11 digits')
-    .isLength({ min: 11, max: 11 }).withMessage('NIN must be exactly 11 digits'),
+  body('nin').optional({ values: 'falsy' }).trim()
+    .matches(config.validation.nin.pattern).withMessage('NIN must be exactly 11 digits'),
 
   body('dateOfBirth').notEmpty().withMessage('Date of birth is required')
     .isISO8601().withMessage('Please provide a valid date (YYYY-MM-DD)')
     .custom((value) => {
       const birthDate = new Date(value);
       const today = new Date();
-      const age = today.getFullYear() - birthDate.getFullYear();
-      if (age < 18) throw new Error('You must be at least 18 years old to register');
+      const adultFrom = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate());
+      if (birthDate > adultFrom) throw new Error('You must be at least 18 years old to register');
       if (birthDate > today) throw new Error('Date of birth cannot be in the future');
       return true;
     }),
@@ -87,7 +96,7 @@ const validateLogin = [
     .if((value, { req }) => !req.body.phoneNumber)
     .trim().notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_RULES),
 
   // Belt-and-suspenders: reject requests that send neither, with one clear
   // message instead of two confusing per-field ones.
@@ -113,7 +122,7 @@ const validateVerification = [
 const validatePasswordReset = [
   body('email').trim().notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Please provide a valid email address')
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_RULES),
 
   handleValidationErrors
 ];
@@ -143,18 +152,21 @@ const validatePasswordUpdate = [
   handleValidationErrors
 ];
 
-const sanitizeInput = (req, res, next) => {
-  if (req.body) {
-    // Remove fields starting with $ to prevent NoSQL injection
-    Object.keys(req.body).forEach(key => {
-      if (key.startsWith('$')) {
-        delete req.body[key];
-      }
-    });
+// Drops every key that starts with $ at any depth, so a body such as
+// {"phoneNumber": {"$ne": null}} can't reach the database as a query.
+const stripOperators = (value, depth = 0) => {
+  if (!value || typeof value !== 'object' || depth > 6) return;
+  Object.keys(value).forEach((key) => {
+    if (key.startsWith('$')) delete value[key];
+    else stripOperators(value[key], depth + 1);
+  });
+};
 
-    // Trim whitespace from string fields
-    Object.keys(req.body).forEach(key => {
-      if (typeof req.body[key] === 'string') {
+const sanitizeInput = (req, res, next) => {
+  if (req.body && typeof req.body === 'object') {
+    stripOperators(req.body);
+    Object.keys(req.body).forEach((key) => {
+      if (typeof req.body[key] === 'string' && !/password/i.test(key)) {
         req.body[key] = req.body[key].trim();
       }
     });

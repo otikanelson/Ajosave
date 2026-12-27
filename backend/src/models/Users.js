@@ -26,7 +26,7 @@ const UserSchema = new mongoose.Schema({
     lowercase: true,
     trim: true,
     match: [
-      /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
+      /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,
       'Please provide a valid email address'
     ]
   },
@@ -71,8 +71,9 @@ const UserSchema = new mongoose.Schema({
   
   bvn: {
     type: String,
-    required: [true, 'BVN is required'],
+    // Optional: identity checks are a prototype and nothing is verified yet
     unique: true,
+    sparse: true,
     match: [/^\d{11}$/, 'BVN must be exactly 11 digits'],
     select: false // Exclude from queries by default for security
   },
@@ -96,8 +97,8 @@ const UserSchema = new mongoose.Schema({
   
   nin: {
     type: String,
-    required: [true, 'NIN is required'],
     unique: true,
+    sparse: true,
     match: [/^\d{11}$/, 'NIN must be exactly 11 digits'],
     select: false // Exclude from queries by default for security
   },
@@ -239,7 +240,12 @@ const UserSchema = new mongoose.Schema({
       marketing: {
         type: Boolean,
         default: false
-      }
+      },
+      // What the person wants to hear about. Security alerts can't be turned off.
+      payments: { type: Boolean, default: true },
+      groups: { type: Boolean, default: true },
+      reminders: { type: Boolean, default: true },
+      chat: { type: Boolean, default: true }
     },
     privacy: {
       profileVisibility: {
@@ -276,7 +282,7 @@ const UserSchema = new mongoose.Schema({
   
   passwordChangedAt: {
     type: Date,
-    default: Date.now
+    default: null // set by the pre-save hook whenever the password changes
   },
   
   passwordResetToken: {
@@ -359,6 +365,10 @@ const UserSchema = new mongoose.Schema({
   // OTP fields
   otpCode: { type: String, select: false },
   otpExpiry: { type: Date, select: false },
+  otpAttempts: { type: Number, default: 0, select: false },
+
+  // Set when the email was confirmed through Firebase
+  firebaseUid: { type: String, select: false },
 
   createdAt: {
     type: Date,
@@ -380,6 +390,9 @@ const UserSchema = new mongoose.Schema({
       delete ret.password;
       delete ret.bvn;
       delete ret.nin;
+      delete ret.otpCode;
+      delete ret.otpExpiry;
+      delete ret.otpAttempts;
       delete ret.twoFactorSecret;
       delete ret.passwordResetToken;
       delete ret.emailVerificationToken;
@@ -394,6 +407,9 @@ const UserSchema = new mongoose.Schema({
       delete ret.password;
       delete ret.bvn;
       delete ret.nin;
+      delete ret.otpCode;
+      delete ret.otpExpiry;
+      delete ret.otpAttempts;
       delete ret.twoFactorSecret;
       delete ret.passwordResetToken;
       delete ret.emailVerificationToken;

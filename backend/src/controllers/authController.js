@@ -1,15 +1,17 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const User = require('../models/Users');
 const Wallet = require('../models/Wallets');
 const config = require('../config/config');
-const { createAndSendOtp, verifyOtp: verifyOtpCode } = require('../services/otpService');
+const { createAndSendOtp, verifyOtp: verifyOtpCode, recordOtpFailure } = require('../services/otpService');
+const { verifyFirebaseIdToken } = require('../services/firebaseToken');
+const { notify } = require('../services/notificationService');
+const { toE164, phoneVariants } = require('../utils/phone');
 const { checkVerificationCode } = require('../services/twilioVerifyService');
-const { verifyBVN, verifyNIN } = require('../services/paystackVerification');
 const {
   AppError,
   ValidationError,
   AuthenticationError,
-  DatabaseError,
   asyncErrorHandler
 } = require('../middlewares/errorHandler');
 
@@ -67,211 +69,163 @@ const clearAuthCookie = (res) => {
 };
 
 /**
- * Format User Response
- * 
- * Creates a consistent user response object, excluding sensitive information.
- * 
- * @param {Object} user - User document from database
- * @returns {Object} Formatted user object for API response
+ * Start a session: sign a token and set the cookie the website uses.
+ * The mobile app sends "X-Client: mobile" and gets a longer-lived token.
  */
-const formatUserResponse = (user) => {
-  return {
-    _id: user._id,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    email: user.email,
-    phoneNumber: user.phoneNumber,
-    isVerified: user.isVerified,
-    dateOfBirth: user.dateOfBirth,
-    address: user.address,
-    createdAt: user.createdAt
-  };
+const startSession = (req, res, userId) => {
+  const isMobile = req.get('x-client') === 'mobile';
+  const token = generateToken(userId, isMobile ? config.jwt.mobileExpiresIn : config.jwt.expiresIn);
+  setAuthCookie(res, token);
+  return token;
 };
 
-/**
- * Check if User Exists
- * 
- * Helper function to check if a user already exists with given email or phone.
- * 
- * @param {string} email - User's email address
- * @param {string} phoneNumber - User's phone number
- * @returns {Promise<Object|null>} Existing user or null
- */
-const checkUserExists = async (email, phoneNumber) => {
-  try {
-    return await User.findOne({
-      $or: [
-        { email: email.toLowerCase() },
-        { phoneNumber }
-      ]
-    });
-  } catch (error) {
-    console.error('Database error checking user existence:', error);
-    throw new DatabaseError('Failed to check user existence');
+const formatUserResponse = (user) => ({
+  _id: user._id,
+  firstName: user.firstName,
+  lastName: user.lastName,
+  email: user.email,
+  phoneNumber: user.phoneNumber,
+  isVerified: user.isVerified,
+  isEmailVerified: user.isEmailVerified,
+  isPhoneVerified: user.isPhoneVerified,
+  dateOfBirth: user.dateOfBirth,
+  address: user.address,
+  role: user.role,
+  createdAt: user.createdAt
+});
+
+// An email code creates a placeholder account that is filled in at registration.
+const isPlaceholder = (user) => user.firstName === 'Temp' && user.lastName === 'User';
+
+// How long a confirmed email can wait before registration has to confirm it again.
+const EMAIL_PROOF_WINDOW_MS = 60 * 60 * 1000;
+
+const hasFreshEmailProof = (user) =>
+  !!user.isEmailVerified &&
+  !!user.emailVerifiedAt &&
+  Date.now() - new Date(user.emailVerifiedAt).getTime() < EMAIL_PROOF_WINDOW_MS;
+
+const maskEmail = (email) => email.replace(/^(.{1,2})[^@]*(@.*)$/, '$1***$2');
+
+const normalizeEmail = (email) => String(email || '').toLowerCase().trim();
+
+const findByContact = async (email, phoneNumber) => {
+  const [byEmail, byPhone] = await Promise.all([
+    email ? User.findOne({ email }).select('+bvn +nin') : null,
+    phoneNumber ? User.findOne({ phoneNumber: { $in: phoneVariants(phoneNumber) } }).select('+bvn +nin') : null
+  ]);
+  return { byEmail, byPhone };
+};
+
+const assertContactIsFree = ({ byEmail, byPhone }) => {
+  if (byEmail && !isPlaceholder(byEmail)) {
+    throw new ValidationError('An account with this email address already exists', [
+      { field: 'email', message: 'This email address is already registered' }
+    ]);
+  }
+  if (byPhone && !isPlaceholder(byPhone)) {
+    throw new ValidationError('An account with this phone number already exists', [
+      { field: 'phoneNumber', message: 'This phone number is already registered' }
+    ]);
   }
 };
 
 /**
- * Register User Handler - UPDATED
- * 
+ * Register User Handler
+ *
  * @route   POST /api/auth/register
- * @desc    Register a new user with comprehensive validation and error handling
+ * @desc    Create an account. The email must be proven first, in one of two ways:
+ *          - firebaseIdToken: a Firebase ID token whose email_verified is true (main)
+ *          - a code confirmed through /verify-email-otp in the last hour (fallback)
  * @access  Public
  */
 const registerUser = asyncErrorHandler(async (req, res) => {
-  const {
-    firstName,
-    lastName,
-    email,
-    password,
-    phoneNumber,
-    bvn,
-    nin,
-    dateOfBirth
-  } = req.body;
+  const { firstName, lastName, password, bvn, nin, dateOfBirth, firebaseIdToken } = req.body;
+  const email = normalizeEmail(req.body.email);
+  const phoneNumber = toE164(req.body.phoneNumber);
 
-  // Normalize email to lowercase
-  const normalizedEmail = email.toLowerCase().trim();
+  const contact = await findByContact(email, phoneNumber);
+  assertContactIsFree(contact);
+  const { byEmail, byPhone } = contact;
 
-  try {
-    // Check if user already exists (including temp users with verified email)
-    const existingUser = await checkUserExists(normalizedEmail, phoneNumber);
-
-    if (existingUser) {
-      // If it's a temp user with verified email, update it instead of creating new
-      if (existingUser.firstName === 'Temp' && existingUser.isEmailVerified) {
-        // Update the temp user with real data
-        existingUser.firstName = firstName.trim();
-        existingUser.lastName = lastName.trim();
-        existingUser.password = password; // Will be hashed by pre-save middleware
-        existingUser.bvn = bvn;
-        existingUser.nin = nin;
-        existingUser.dateOfBirth = new Date(dateOfBirth);
-        existingUser.isVerified = true; // Mark as verified since email was verified in step 2
-        existingUser.verifiedAt = new Date();
-
-        const savedUser = await existingUser.save();
-
-        // Create wallet if doesn't exist
-        let wallet = await Wallet.findOne({ userId: savedUser._id });
-        if (!wallet) {
-          wallet = new Wallet({
-            userId: savedUser._id,
-            totalBalance: 0,
-            availableBalance: 0,
-            lockedBalance: 0,
-            totalPayouts: 0,
-            totalContributions: 0,
-            totalWithdrawals: 0
-          });
-          await wallet.save();
-        }
-
-        // Generate JWT token using the standard generateToken helper
-        const token = generateToken(savedUser._id);
-        setAuthCookie(res, token);
-
-        return res.status(201).json({
-          success: true,
-          message: 'Registration successful! Welcome to Ajosave.',
-          data: {
-            user: formatUserResponse(savedUser),
-            token,
-          },
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      // Determine which field is duplicate for better error message
-      let duplicateField = '';
-      if (existingUser.email === normalizedEmail) {
-        duplicateField = 'email address';
-      } else if (existingUser.phoneNumber === phoneNumber) {
-        duplicateField = 'phone number';
-      }
-
-      throw new ValidationError(`An account with this ${duplicateField} already exists`, [{
-        field: existingUser.email === normalizedEmail ? 'email' : 'phoneNumber',
-        message: `This ${duplicateField} is already registered`,
-        value: existingUser.email === normalizedEmail ? normalizedEmail : phoneNumber
-      }]);
+  let firebaseUid;
+  if (firebaseIdToken) {
+    const proof = await verifyFirebaseIdToken(firebaseIdToken);
+    if (proof.email !== email || !proof.emailVerified) {
+      throw new ValidationError('Please confirm your email address first', [
+        { field: 'email', message: 'This email address has not been confirmed yet' }
+      ]);
     }
-
-    // Check for duplicate BVN (more specific check)
-    const existingBVN = await User.findOne({ bvn });
-    if (existingBVN) {
-      throw new ValidationError('This BVN is already registered with another account', [{
-        field: 'bvn',
-        message: 'BVN is already in use',
-        value: bvn
-      }]);
-    }
-
-    // Check for duplicate NIN
-    const existingNIN = await User.findOne({ nin });
-    if (existingNIN) {
-      throw new ValidationError('This NIN is already registered with another account', [{
-        field: 'nin',
-        message: 'NIN is already in use',
-        value: nin
-      }]);
-    }
-
-    // Create new user instance
-    const newUser = new User({
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      email: normalizedEmail,
-      password, // Will be hashed by the pre-save middleware
-      phoneNumber,
-      bvn,
-      nin,
-      dateOfBirth: new Date(dateOfBirth),
-      isVerified: true, // Mark as verified since email was verified in step 2
-      verifiedAt: new Date(),
-    });
-
-    // Save user to database
-    const savedUser = await newUser.save();
-
-    // Create wallet for the user
-    const newWallet = new Wallet({
-      userId: savedUser._id,
-      totalBalance: 0,
-      availableBalance: 0,
-      lockedBalance: 0,
-      totalPayouts: 0,
-      totalContributions: 0,
-      totalWithdrawals: 0
-    });
-
-    await newWallet.save();
-
-    // Generate JWT token using the standard generateToken helper
-    const token = generateToken(savedUser._id);
-    setAuthCookie(res, token);
-
-    res.status(201).json({
-      success: true,
-      message: 'Registration successful! Welcome to Ajosave.',
-      data: {
-        user: formatUserResponse(savedUser),
-        token,
-      },
-      timestamp: new Date().toISOString()
-    });
-
-  } catch (error) {
-    console.error(`❌ Registration failed for ${normalizedEmail}:`, error.message);
-    throw error;
+    firebaseUid = proof.uid;
+  } else if (!byEmail || !hasFreshEmailProof(byEmail)) {
+    throw new ValidationError('Please confirm your email address first', [
+      { field: 'email', message: 'This email address has not been confirmed yet' }
+    ]);
   }
+
+  for (const [field, value] of [['bvn', bvn], ['nin', nin]]) {
+    if (value && (await User.findOne({ [field]: value }))) {
+      const label = field.toUpperCase();
+      throw new ValidationError(`This ${label} is already registered with another account`, [
+        { field, message: `${label} is already in use` }
+      ]);
+    }
+  }
+
+  // Someone else's unfinished sign-up must not hold on to this phone number
+  if (byPhone && byEmail && String(byPhone._id) !== String(byEmail._id)) {
+    await User.deleteOne({ _id: byPhone._id });
+  }
+
+  const user = byEmail || byPhone || new User();
+  user.set({
+    firstName: firstName.trim(),
+    lastName: lastName.trim(),
+    email,
+    phoneNumber,
+    password, // hashed by the pre-save hook
+    dateOfBirth: new Date(dateOfBirth),
+    isEmailVerified: true,
+    emailVerifiedAt: new Date(),
+    isVerified: true, // means "email confirmed", not "identity checked"
+    verifiedAt: new Date(),
+    registrationSource: req.get('x-client') === 'mobile' ? 'mobile' : 'web'
+  });
+  // undefined removes the 00000000000 placeholder that older unfinished sign-ups carry
+  user.bvn = bvn || undefined;
+  user.nin = nin || undefined;
+  if (firebaseUid) user.firebaseUid = firebaseUid;
+
+  const savedUser = await user.save();
+
+  if (!(await Wallet.findOne({ userId: savedUser._id }))) {
+    await new Wallet({ userId: savedUser._id }).save();
+  }
+
+  await notify({
+    userIds: [savedUser._id],
+    category: 'groups',
+    type: 'welcome',
+    title: `Welcome to AjoSave, ${savedUser.firstName}`,
+    body: 'Start a group with people you trust, or join one with an invite code.',
+    data: { screen: 'groups' }
+  });
+
+  const token = startSession(req, res, savedUser._id);
+
+  res.status(201).json({
+    success: true,
+    message: 'Registration successful! Welcome to Ajosave.',
+    data: { user: formatUserResponse(savedUser), token },
+    timestamp: new Date().toISOString()
+  });
 });
 
 /**
- * Login User Handler - UPDATED
- * 
+ * Login User Handler
+ *
  * @route   POST /api/auth/login
- * @desc    Authenticate user with phone number OR email + password
+ * @desc    Check phone number OR email + password, then send a sign-in code
  * @access  Public
  */
 const loginUser = asyncErrorHandler(async (req, res) => {
@@ -280,57 +234,35 @@ const loginUser = asyncErrorHandler(async (req, res) => {
   if (!password) throw new ValidationError('Password is required');
   if (!phoneNumber && !email) throw new ValidationError('Phone number or email is required');
 
-  try {
-    let user;
-    if (phoneNumber) {
-      user = await User.findOne({ phoneNumber }).select('+password');
-    } else {
-      user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
-    }
+  const user = await User.findOne(
+    phoneNumber ? { phoneNumber: { $in: phoneVariants(phoneNumber) } } : { email: normalizeEmail(email) }
+  ).select('+password');
 
-    if (!user) {
-      throw new AuthenticationError('Invalid credentials');
-    }
-
-    const isPasswordValid = await user.matchPassword(password);
-
-    if (!isPasswordValid) {
-      console.warn(`🚫 Invalid password attempt for user: ${user._id}`);
-      throw new AuthenticationError('Invalid credentials');
-    }
-
-    let wallet = await Wallet.findOne({ userId: user._id });
-    if (!wallet) {
-      wallet = new Wallet({
-        userId: user._id,
-        totalBalance: 0,
-        availableBalance: 0,
-        lockedBalance: 0
-      });
-      await wallet.save();
-    }
-
-    user.lastLoginAt = new Date();
-    await user.save();
-
-    const otpResult = await createAndSendOtp(user, 'verification');
-
-    res.status(200).json({
-      success: true,
-      message: 'Credentials verified. Please enter the verification code sent to your email.',
-      data: {
-        requiresOtp: true,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        userId: user._id,
-      },
-      timestamp: new Date().toISOString()
-    });
-
-  } catch (error) {
-    console.error(`❌ Login failed for ${phoneNumber || email}:`, error.message);
-    throw error;
+  if (!user || isPlaceholder(user) || !(await user.matchPassword(password))) {
+    throw new AuthenticationError('Invalid credentials');
   }
+
+  if (!(await Wallet.findOne({ userId: user._id }))) {
+    await new Wallet({ userId: user._id }).save();
+  }
+
+  user.lastLoginAt = new Date();
+  const { method } = await createAndSendOtp(user, 'verification');
+
+  res.status(200).json({
+    success: true,
+    message: method === 'sms'
+      ? 'Credentials verified. Please enter the code sent to your phone.'
+      : 'Credentials verified. Please enter the verification code sent to your email.',
+    data: {
+      requiresOtp: true,
+      method,
+      email: user.email,
+      phoneNumber: user.phoneNumber,
+      userId: user._id
+    },
+    timestamp: new Date().toISOString()
+  });
 });
 
 /**
@@ -452,111 +384,95 @@ const getCurrentUser = asyncErrorHandler(async (req, res) => {
 
 /**
  * Refresh Token Handler
- * 
+ *
  * @route   POST /api/auth/refresh
- * @desc    Refresh authentication token
+ * @desc    Swap a valid token for a fresh one
  * @access  Private (requires valid token)
  */
 const refreshToken = asyncErrorHandler(async (req, res) => {
-  const userId = req.user._id;
+  const token = startSession(req, res, req.user._id);
 
-  try {
-    const newToken = generateToken(userId);
-    setAuthCookie(res, newToken);
-
-    res.status(200).json({
-      success: true,
-      message: 'Token refreshed successfully',
-      timestamp: new Date().toISOString()
-    });
-
-  } catch (error) {
-    console.error(`❌ Token refresh failed for user ${userId}:`, error.message);
-    throw error;
-  }
+  res.status(200).json({
+    success: true,
+    message: 'Token refreshed successfully',
+    data: { token },
+    timestamp: new Date().toISOString()
+  });
 });
 
 /**
  * Send OTP Handler
  * @route   POST /api/auth/send-otp
- * @desc    Send OTP to a user's email (resend support)
+ * @desc    Send a new code. channel: 'email' forces email; otherwise SMS first, then email.
+ *          An unfinished sign-up always gets it by email, because the code proves the address.
  * @access  Public
  */
 const sendOtp = asyncErrorHandler(async (req, res) => {
-  const { userId } = req.body;
+  const { userId, channel } = req.body;
   if (!userId) throw new ValidationError('userId is required');
 
-  const user = await User.findById(userId).select('+otpCode +otpExpiry');
+  const user = await User.findById(String(userId));
   if (!user) throw new AuthenticationError('User not found');
 
-  const otpResult = await createAndSendOtp(user, 'verification');
+  const emailOnly = channel === 'email' || isPlaceholder(user);
+  const { method } = await createAndSendOtp(user, 'verification', { channel: emailOnly ? 'email' : 'auto' });
 
   res.status(200).json({
     success: true,
-    message: 'OTP sent successfully to your email',
-    data: {
-      email: user.email,
-    },
-    timestamp: new Date().toISOString(),
+    message: method === 'sms' ? 'Code sent to your phone' : 'OTP sent successfully to your email',
+    data: { email: user.email, method },
+    timestamp: new Date().toISOString()
   });
 });
 
 /**
  * Verify OTP Handler
  * @route   POST /api/auth/verify-otp
- * @desc    Verify OTP and issue JWT (works for both signup and login)
+ * @desc    Check a sign-in code and issue a token
  * @access  Public
  */
 const verifyOtpHandler = asyncErrorHandler(async (req, res) => {
   const { userId, otp } = req.body;
   if (!userId || !otp) throw new ValidationError('userId and otp are required');
 
-  const user = await User.findById(userId).select('+otpCode +otpExpiry +password');
+  const user = await User.findById(String(userId)).select('+otpCode +otpExpiry +otpAttempts');
   if (!user) throw new AuthenticationError('User not found');
 
-  let verified = false;
-  let twilioAttempted = false;
+  // The code came either from us (email) or from Twilio (SMS). Check ours first.
+  let verified = await verifyOtpCode(user, otp, { countFailure: false });
+  let bySms = false;
 
-  if (user.phoneNumber) {
+  if (!verified && user.phoneNumber && (user.otpAttempts || 0) < 5) {
     try {
-      const result = await checkVerificationCode(user.phoneNumber, otp);
-      twilioAttempted = true;
-      verified = result.valid;
-      if (verified) {
-        console.log(`✅ Twilio Verify approved for ${user.phoneNumber}`);
-      } else {
-        console.warn(`⚠️ Twilio Verify rejected code for ${user.phoneNumber} (status: ${result.status})`);
-      }
-    } catch (twilioErr) {
-      console.warn(`⚠️ Twilio Verify check threw error: ${twilioErr.message}. Falling back to DB OTP.`);
-      twilioAttempted = false;
+      bySms = (await checkVerificationCode(user.phoneNumber, String(otp))).valid;
+      verified = bySms;
+    } catch (error) {
+      console.warn('⚠️ Twilio check unavailable:', error.message);
     }
   }
 
-  if (!verified && !twilioAttempted) {
-    verified = await verifyOtpCode(user, otp);
+  if (!verified) {
+    await recordOtpFailure(user);
+    throw new AuthenticationError('Invalid or expired code');
   }
 
-  if (!verified) throw new AuthenticationError('Invalid or expired OTP');
+  if (bySms) user.isPhoneVerified = true;
+  else user.isEmailVerified = true;
+  user.otpAttempts = 0;
+  await user.save();
 
-  if (!user.isPhoneVerified) {
-    user.isPhoneVerified = true;
-    await user.save();
-  }
-
-  const token = generateToken(user._id);
-  setAuthCookie(res, token);
+  const token = startSession(req, res, user._id);
 
   res.status(200).json({
     success: true,
     message: 'OTP verified successfully',
     data: { user: formatUserResponse(user), token },
-    timestamp: new Date().toISOString(),
+    timestamp: new Date().toISOString()
   });
 });
 
 /**
- * Face Verification Handler
+ * Face Verification Handler (PROTOTYPE: no face is checked)
  * @route   POST /api/auth/verify-face
  * @desc    Mark user's face as verified (dev: simulated, prod: Persona webhook)
  * @access  Private
@@ -599,63 +515,47 @@ const verifyFace = asyncErrorHandler(async (req, res) => {
 /**
  * Forgot Password Handler
  * @route   POST /api/auth/forgot-password
- * @desc    Send OTP to user's phone number to initiate password reset
+ * @desc    Email a reset code to the address on the account, and only to that address
  * @access  Public
  */
 const forgotPassword = asyncErrorHandler(async (req, res) => {
-  const { phoneNumber, email } = req.body;
-  if (!phoneNumber) throw new ValidationError('Phone number is required');
+  const { phoneNumber } = req.body;
+  const email = req.body.email ? normalizeEmail(req.body.email) : null;
+  if (!phoneNumber && !email) throw new ValidationError('Phone number or email is required');
 
-  const user = await User.findOne({ phoneNumber });
+  const user = await User.findOne(
+    phoneNumber ? { phoneNumber: { $in: phoneVariants(phoneNumber) } } : { email }
+  );
 
-  if (!user) {
+  // Same answer for "no account" and "that is not the email on this account"
+  if (!user || isPlaceholder(user) || (email && email !== user.email)) {
     return res.status(200).json({
       success: true,
-      message: 'If an account with that number exists, an OTP has been sent.',
+      message: 'If those details match an account, a code has been sent.',
       data: {},
-      timestamp: new Date().toISOString(),
+      timestamp: new Date().toISOString()
     });
   }
 
-  const targetEmail = email || user.email;
-
-  const originalEmail = user.email;
-  if (email && email !== user.email) {
-    user.email = email;
-  }
-
-  const { devOtp, method } = await createAndSendOtp(user, 'password-reset');
-
-  if (email && email !== originalEmail) {
-    user.email = originalEmail;
-    await user.save();
-  }
-
-  const message = method === 'sms'
-    ? 'OTP sent to your registered phone number.'
-    : method === 'email'
-      ? 'OTP sent to your registered email address.'
-      : method === 'console'
-        ? 'OTP generated successfully. Check server console for development OTP.'
-        : 'OTP sent successfully.';
+  await createAndSendOtp(user, 'password-reset', { channel: 'email' });
 
   res.status(200).json({
     success: true,
-    message,
+    message: 'If those details match an account, a code has been sent.',
     data: {
       userId: user._id,
       phoneNumber: user.phoneNumber,
-      email: targetEmail,
-      method,
+      email: email || maskEmail(user.email),
+      method: 'email'
     },
-    timestamp: new Date().toISOString(),
+    timestamp: new Date().toISOString()
   });
 });
 
 /**
  * Reset Password Handler
  * @route   POST /api/auth/reset-password
- * @desc    Verify OTP and set a new password
+ * @desc    Verify the code and set a new password. Every other session is signed out.
  * @access  Public
  */
 const resetPassword = asyncErrorHandler(async (req, res) => {
@@ -663,28 +563,43 @@ const resetPassword = asyncErrorHandler(async (req, res) => {
   if (!userId || !otp || !newPassword) {
     throw new ValidationError('userId, otp, and newPassword are required');
   }
+  if (!PASSWORD_PATTERN.test(String(newPassword))) {
+    throw new ValidationError('Use at least 8 characters with a capital letter, a small letter, a number and a symbol', [
+      { field: 'newPassword', message: 'This password is too weak' }
+    ]);
+  }
 
-  const user = await User.findById(userId).select('+otpCode +otpExpiry +password');
-  if (!user) throw new AuthenticationError('User not found');
+  const user = await User.findById(String(userId)).select('+otpCode +otpExpiry +otpAttempts +password');
+  if (!user) throw new AuthenticationError('Invalid or expired code');
 
-  const valid = await verifyOtpCode(user, otp);
-  if (!valid) throw new AuthenticationError('Invalid or expired OTP');
+  if (!(await verifyOtpCode(user, otp))) throw new AuthenticationError('Invalid or expired code');
 
-  user.password = newPassword;
+  user.password = String(newPassword);
   await user.save();
+
+  await notify({
+    userIds: [user._id],
+    category: 'security',
+    type: 'password_changed',
+    title: 'Your password was changed',
+    body: "If this wasn't you, reset your password now and contact support.",
+    data: { screen: 'profile' }
+  });
 
   res.status(200).json({
     success: true,
     message: 'Password reset successfully. Please log in with your new password.',
     data: {},
-    timestamp: new Date().toISOString(),
+    timestamp: new Date().toISOString()
   });
 });
+
+const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
 /**
  * Verify BVN Handler
  * @route   POST /api/auth/verify-bvn
- * @desc    Verify BVN (Mocked for local development)
+ * @desc    PROTOTYPE: accepts any 11 digits, checks nothing
  * @access  Public
  */
 const verifyBvnHandler = asyncErrorHandler(async (req, res) => {
@@ -700,6 +615,7 @@ const verifyBvnHandler = asyncErrorHandler(async (req, res) => {
     data: {
       bvn,
       verified: true,
+      prototype: true,
       firstName: 'Test',
       lastName: 'User'
     },
@@ -710,7 +626,7 @@ const verifyBvnHandler = asyncErrorHandler(async (req, res) => {
 /**
  * Verify NIN Handler
  * @route   POST /api/auth/verify-nin
- * @desc    Verify NIN (Mocked for local development)
+ * @desc    PROTOTYPE: accepts any 11 digits, checks nothing
  * @access  Public
  */
 const verifyNinHandler = asyncErrorHandler(async (req, res) => {
@@ -729,6 +645,7 @@ const verifyNinHandler = asyncErrorHandler(async (req, res) => {
     data: {
       nin,
       verified: true,
+      prototype: true,
       firstName: 'Test',
       lastName: 'User'
     },
@@ -737,206 +654,109 @@ const verifyNinHandler = asyncErrorHandler(async (req, res) => {
 });
 
 /**
- * Send Email Verification OTP Handler
+ * Send Email Verification OTP Handler (fallback for Firebase)
  * @route   POST /api/auth/send-email-otp
- * @desc    Send OTP to verify email during signup (before full registration)
+ * @desc    Email a code that proves the address during sign-up
  * @access  Public
  */
 const sendEmailVerificationOtp = asyncErrorHandler(async (req, res) => {
-  const { email, phoneNumber } = req.body;
-
-  if (!email || !phoneNumber) {
+  const email = normalizeEmail(req.body.email);
+  if (!email || !req.body.phoneNumber) {
     throw new ValidationError('Email and phone number are required');
   }
+  const phoneNumber = toE164(req.body.phoneNumber);
 
-  const existingUserByEmail = await User.findOne({ email: email.toLowerCase() });
+  const contact = await findByContact(email, phoneNumber);
+  assertContactIsFree(contact);
+  const { byEmail, byPhone } = contact;
 
-  if (existingUserByEmail) {
-    if (existingUserByEmail.firstName === 'Temp' && existingUserByEmail.lastName === 'User') {
-      if (existingUserByEmail.phoneNumber !== phoneNumber) {
-        throw new ValidationError('This email is already registered with a different phone number. Please use the same phone number or contact support.', [{
-          field: 'phoneNumber',
-          message: 'Phone number mismatch',
-        }]);
-      }
-
-      await createAndSendOtp(existingUserByEmail, 'verification');
-
-      return res.status(200).json({
-        success: true,
-        message: 'Verification code sent to your email',
-        data: {
-          userId: existingUserByEmail._id,
-          email: existingUserByEmail.email,
-          isReturningUser: true,
-        },
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    throw new ValidationError('An account with this email already exists', [{
-      field: 'email',
-      message: 'Email already registered',
-    }]);
+  if (byPhone && (!byEmail || String(byPhone._id) !== String(byEmail._id))) {
+    await User.deleteOne({ _id: byPhone._id });
   }
 
-  const existingUserByPhone = await User.findOne({ phoneNumber });
-
-  if (existingUserByPhone) {
-    if (existingUserByPhone.firstName === 'Temp' && existingUserByPhone.lastName === 'User') {
-      if (existingUserByPhone.email !== email.toLowerCase()) {
-        throw new ValidationError('This phone number is already registered with a different email. Please use the same email or contact support.', [{
-          field: 'email',
-          message: 'Email mismatch',
-        }]);
-      }
-
-      await createAndSendOtp(existingUserByPhone, 'verification');
-
-      return res.status(200).json({
-        success: true,
-        message: 'Verification code sent to your email',
-        data: {
-          userId: existingUserByPhone._id,
-          email: existingUserByPhone.email,
-          isReturningUser: true,
-        },
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    throw new ValidationError('An account with this phone number already exists', [{
-      field: 'phoneNumber',
-      message: 'Phone number already registered',
-    }]);
-  }
-
-  const tempUser = new User({
+  const user = byEmail || new User({
     firstName: 'Temp',
     lastName: 'User',
-    email: email.toLowerCase(),
-    phoneNumber,
-    password: 'temporary_password_' + Date.now(),
-    bvn: '00000000000',
-    nin: '00000000000',
-    dateOfBirth: new Date('2000-01-01'),
+    email,
+    password: `Temp-${crypto.randomBytes(24).toString('hex')}`,
+    dateOfBirth: new Date('2000-01-01')
   });
+  user.phoneNumber = phoneNumber; // lets people correct a mistyped number
 
-  await tempUser.save();
-  await createAndSendOtp(tempUser, 'verification');
+  await createAndSendOtp(user, 'verification', { channel: 'email' });
 
   res.status(200).json({
     success: true,
-    message: 'Verification code sent to your email',
-    data: {
-      userId: tempUser._id,
-      email: tempUser.email,
-      isReturningUser: false,
-    },
-    timestamp: new Date().toISOString(),
+    message: 'Verification code sent to your email. Check your spam folder if you do not see it.',
+    data: { userId: user._id, email: user.email, isReturningUser: !!byEmail },
+    timestamp: new Date().toISOString()
   });
 });
 
 /**
- * Verify Email OTP Handler
+ * Verify Email OTP Handler (fallback for Firebase)
  * @route   POST /api/auth/verify-email-otp
- * @desc    Verify OTP for email verification (before full registration)
  * @access  Public
  */
 const verifyEmailOtp = asyncErrorHandler(async (req, res) => {
   const { userId, otp } = req.body;
+  if (!userId || !otp) throw new ValidationError('userId and otp are required');
 
-  if (!userId || !otp) {
-    throw new ValidationError('userId and otp are required');
-  }
-
-  const user = await User.findById(userId).select('+otpCode +otpExpiry');
-  if (!user) {
-    throw new AuthenticationError('Invalid session. Please start over.');
-  }
-
-  const valid = await verifyOtpCode(user, otp);
-  if (!valid) {
-    throw new AuthenticationError('Invalid or expired OTP');
-  }
+  const user = await User.findById(String(userId)).select('+otpCode +otpExpiry +otpAttempts');
+  if (!user) throw new AuthenticationError('Invalid session. Please start over.');
+  if (!(await verifyOtpCode(user, otp))) throw new AuthenticationError('Invalid or expired code');
 
   user.isEmailVerified = true;
+  user.emailVerifiedAt = new Date();
   await user.save();
 
-  // Generate JWT token for authenticated session
-  const token = generateToken(user._id);
-  setAuthCookie(res, token);
+  const token = startSession(req, res, user._id);
 
   res.status(200).json({
     success: true,
     message: 'Email verified successfully',
-    data: {
-      user: formatUserResponse(user),
-      token,
-    },
-    timestamp: new Date().toISOString(),
+    data: { user: formatUserResponse(user), token },
+    timestamp: new Date().toISOString()
   });
 });
 
 /**
  * Check Registration Status Handler
  * @route   POST /api/auth/check-registration-status
- * @desc    Check if user has incomplete registration and return current step
+ * @desc    Is this email or phone number free, taken, or part of an unfinished sign-up?
  * @access  Public
  */
 const checkRegistrationStatus = asyncErrorHandler(async (req, res) => {
-  const { email, phoneNumber } = req.body;
+  const email = req.body.email ? normalizeEmail(req.body.email) : null;
+  const { phoneNumber } = req.body;
+  if (!email && !phoneNumber) throw new ValidationError('Email or phone number is required');
 
-  if (!email && !phoneNumber) {
-    throw new ValidationError('Email or phone number is required');
-  }
+  const { byEmail, byPhone } = await findByContact(email, phoneNumber);
+  const taken = [[byEmail, 'email'], [byPhone, 'phoneNumber']].find(([u]) => u && !isPlaceholder(u));
 
-  const query = {};
-  if (email) query.email = email.toLowerCase();
-  if (phoneNumber) query.phoneNumber = phoneNumber;
-
-  const user = await User.findOne(query);
-
-  if (!user) {
-    return res.status(200).json({
-      success: true,
-      data: {
-        exists: false,
-        canContinue: false,
-      },
-      timestamp: new Date().toISOString(),
-    });
-  }
-
-  const isIncomplete = user.firstName === 'Temp' && user.lastName === 'User';
-
-  if (isIncomplete) {
-    return res.status(200).json({
-      success: true,
-      data: {
-        exists: true,
-        canContinue: true,
-        isIncomplete: true,
-        userId: user._id,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        isEmailVerified: user.isEmailVerified,
-        currentStep: user.isEmailVerified ? 'bvn-verification' : 'email-verification',
-      },
-      timestamp: new Date().toISOString(),
-    });
-  }
-
-  return res.status(200).json({
-    success: true,
-    data: {
+  let data = { exists: false, canContinue: false };
+  if (taken) {
+    data = {
       exists: true,
       canContinue: false,
       isIncomplete: false,
-      message: 'Account already exists. Please sign in.',
-    },
-    timestamp: new Date().toISOString(),
-  });
+      field: taken[1],
+      message: 'Account already exists. Please sign in.'
+    };
+  } else if (byEmail) {
+    data = {
+      exists: true,
+      canContinue: true,
+      isIncomplete: true,
+      userId: byEmail._id,
+      email: byEmail.email,
+      phoneNumber: byEmail.phoneNumber,
+      isEmailVerified: byEmail.isEmailVerified,
+      currentStep: byEmail.isEmailVerified ? 'bvn-verification' : 'email-verification'
+    };
+  }
+
+  res.status(200).json({ success: true, data, timestamp: new Date().toISOString() });
 });
 
 module.exports = {

@@ -15,6 +15,9 @@ const walletRoutes = require('../src/routes/walletRoutes');
 const identityRoutes = require('../src/routes/identityRoutes');
 const faceVerificationRoutes = require('../src/routes/faceVerificationRoutes');
 const languageRoutes = require('../src/routes/languageRoutes');
+const notificationRoutes = require('../src/routes/notificationRoutes');
+const chatRoutes = require('../src/routes/chatRoutes');
+const { ensureOptionalIdentityIndexes } = require('../src/services/ensureIndexes');
 
 let isConnected = false;
 let connectionError = null;
@@ -46,6 +49,8 @@ app.use('/api/wallets', walletRoutes);
 app.use('/api/identity', identityRoutes);
 app.use('/api/face', faceVerificationRoutes);
 app.use('/api/language', languageRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/chats', chatRoutes);
 app.use(notFoundHandler);
 app.use(globalErrorHandler);
 
@@ -65,6 +70,7 @@ const connectOnce = async () => {
     });
     isConnected = true;
     console.log('✅ MongoDB connected');
+    await ensureOptionalIdentityIndexes();
   } catch (err) {
     connectionError = err.message;
     console.error('❌ MongoDB connection failed:', err.message);

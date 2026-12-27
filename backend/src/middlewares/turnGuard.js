@@ -1,4 +1,5 @@
 const Group = require('../models/Groups');
+const { mayContribute } = require('../utils/contributionRules');
 
 /**
  * Turn Guard Middleware
@@ -40,8 +41,7 @@ const turnGuard = async (req, res, next) => {
       });
     }
 
-    // TODO: Re-enable turn restriction after testing
-    if (member.status !== 'current') {
+    if (!mayContribute(member)) {
       const currentMember = group.membersList.find(m => m.status === 'current');
       const currentName = currentMember ? currentMember.name : 'another member';
       return res.status(403).json({

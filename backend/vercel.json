@@ -11,5 +11,11 @@
       "src": "/(.*)",
       "dest": "api/index.js"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/notifications/cron/reminders",
+      "schedule": "0 7 * * *"
+    }
   ]
 }

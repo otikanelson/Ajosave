@@ -63,7 +63,7 @@ const verifyToken = (token) => {
  * @returns {Object} User document from database
  * @throws {AuthenticationError} If user not found or account issues
  */
-const loadUser = async (userId) => {
+const loadUser = async (userId, issuedAt) => {
   try {
     // Find user by ID and exclude sensitive fields
     const user = await User.findById(userId).select('-password -bvn -nin');
@@ -76,6 +76,14 @@ const loadUser = async (userId) => {
     // For example: if user is banned, suspended, etc.
     if (user.isDeactivated) {
       throw new AuthenticationError('User account has been deactivated');
+    }
+
+    // Tokens can last days on mobile, so these have to be checked on every request
+    if (user.isSuspended) {
+      throw new AuthenticationError('This account is suspended. Please contact support');
+    }
+    if (issuedAt && user.changedPasswordAfter(issuedAt)) {
+      throw new AuthenticationError('Your password was changed. Please login again');
     }
     
     return user;
@@ -103,7 +111,7 @@ const protect = asyncErrorHandler(async (req, res, next) => {
 
   try {
     const decoded = verifyToken(token);
-    req.user = await loadUser(decoded.id);
+    req.user = await loadUser(decoded.id, decoded.iat);
     req.tokenDecoded = decoded;
     next();
   } catch (error) {
@@ -127,7 +135,7 @@ const optionalAuth = asyncErrorHandler(async (req, res, next) => {
   if (token) {
     try {
       const decoded = verifyToken(token);
-      req.user = await loadUser(decoded.id);
+      req.user = await loadUser(decoded.id, decoded.iat);
       req.tokenDecoded = decoded;
     } catch {
       if (req.cookies?.authToken) res.clearCookie('authToken');

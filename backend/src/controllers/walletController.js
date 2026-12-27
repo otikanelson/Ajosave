@@ -1,6 +1,7 @@
 const Wallet = require('../models/Wallets');
 const Transaction = require('../models/Transactions');
 const axios = require('axios');
+const { notify } = require('../services/notificationService');
 const {
   NotFoundError,
   ValidationError,
@@ -177,11 +178,23 @@ const addBankAccount = asyncErrorHandler(async (req, res) => {
 
     console.log(`✅ Bank account added successfully`);
 
+    await notify({
+      userIds: [userId],
+      category: 'security',
+      type: 'bank_added',
+      title: `${bankName} account added`,
+      body: `Ending in ${String(accountNumber).slice(-4)}. If this wasn't you, change your password now.`,
+      data: { screen: 'wallet' }
+    });
+
     res.status(201).json({
       success: true,
       message: 'Bank account added successfully',
       data: {
-        bankAccount: newAccount
+        bankAccount: {
+          _id: wallet.linkedBankAccounts[wallet.linkedBankAccounts.length - 1]._id,
+          accountNumber, accountName, bankName, bankCode, isPrimary, isVerified: true
+        }
       },
       timestamp: new Date().toISOString()
     });
@@ -388,6 +401,14 @@ const verifyFunding = asyncErrorHandler(async (req, res) => {
   });
   await transaction.save();
 
+  await notify({
+    userIds: [userId],
+    category: 'payments',
+    type: 'wallet_funded',
+    title: `₦${amountNaira.toLocaleString()} added to your wallet`,
+    data: { screen: 'transaction', transactionId: String(transaction._id) }
+  });
+
   res.status(200).json({
     success: true,
     message: `Wallet funded with ₦${amountNaira.toLocaleString()}`,
@@ -438,6 +459,15 @@ const withdraw = asyncErrorHandler(async (req, res) => {
     completedAt: new Date()
   });
   await transaction.save();
+
+  await notify({
+    userIds: [userId],
+    category: 'payments',
+    type: 'withdrawal',
+    title: `Withdrawal of ₦${Number(amount).toLocaleString()} requested`,
+    body: `To ${account.bankName} ending in ${account.accountNumber.slice(-4)}.`,
+    data: { screen: 'transaction', transactionId: String(transaction._id) }
+  });
 
   res.status(200).json({
     success: true,

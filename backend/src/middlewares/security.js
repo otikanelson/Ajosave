@@ -49,7 +49,7 @@ const configureCors = () => {
     },
     credentials: !allowAll && config.security.cors.credentials,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Client'],
     optionsSuccessStatus: 204
   });
 };

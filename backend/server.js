@@ -19,6 +19,8 @@ const walletRoutes = require('./src/routes/walletRoutes');
 const identityRoutes = require('./src/routes/identityRoutes');
 const faceVerificationRoutes = require('./src/routes/faceVerificationRoutes');
 const languageRoutes = require('./src/routes/languageRoutes');
+const notificationRoutes = require('./src/routes/notificationRoutes');
+const chatRoutes = require('./src/routes/chatRoutes');
 
 // Import admin routes
 const adminAuthRoutes = require('./src/routes/adminAuthRoutes');
@@ -35,6 +37,8 @@ const adminExportRoutes = require('./src/routes/adminExportRoutes');
 
 // Import cron jobs and services
 const { startLockReleaseCron } = require('./src/services/lockReleaseCron');
+const { startReminderCron } = require('./src/services/reminderService');
+const { ensureOptionalIdentityIndexes } = require('./src/services/ensureIndexes');
 const { initializeSettings } = require('./src/services/settingsInit');
 const initializeDatabase = async () => {
   try {
@@ -103,6 +107,8 @@ const createApp = () => {
   app.use('/api/identity', identityRoutes); // Identity verification routes
   app.use('/api/face', faceVerificationRoutes); // Face verification routes
   app.use('/api/language', languageRoutes); // Language preference routes
+  app.use('/api/notifications', notificationRoutes); // Inbox, push devices, settings
+  app.use('/api/chats', chatRoutes); // Group chats
 
   // Admin API Routes
   app.use('/api/admin/auth', adminAuthRoutes);
@@ -125,12 +131,14 @@ const createApp = () => {
 const startServer = async () => {
   try {
     await initializeDatabase();
+    await ensureOptionalIdentityIndexes();
     await initializeSettings();
     const app = createApp();
     
     const server = app.listen(config.server.port, () => {
       console.log(`🚀 Server running on port ${config.server.port} [${config.server.nodeEnv}]`);
       startLockReleaseCron();
+      startReminderCron();
     });
     
     const gracefulShutdown = (signal) => {

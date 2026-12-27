@@ -3,6 +3,7 @@ const User = require('../models/Users');
 const Wallet = require('../models/Wallets');
 const Transaction = require('../models/Transactions');
 const axios = require('axios');
+const groupEvents = require('../services/groupEvents');
 const {
   AppError,
   ValidationError,
@@ -80,6 +81,8 @@ const createGroup = asyncErrorHandler(async (req, res) => {
     await group.save();
 
     console.log(`✅ Group created successfully: ${group._id} with code: ${invitationCode}`);
+
+    await groupEvents.onGroupCreated(group);
 
     // TODO: Send invitations to emails if provided
     if (emails && emails.trim()) {
@@ -260,8 +263,16 @@ const joinGroup = asyncErrorHandler(async (req, res) => {
       throw new NotFoundError('Group not found');
     }
 
+    if (group.members.some((m) => m.toString() === userId.toString())) {
+      throw new ValidationError('You are already a member of this group');
+    }
+    if (group.isFull()) {
+      throw new ValidationError('This group is full and cannot accept new members');
+    }
+
     // Use the model method to add member
     await group.addMember(userId, userName);
+    await groupEvents.onMemberJoined(group, userId);
 
     console.log(`✅ User ${userId} joined group: ${group.name}`);
 
@@ -426,6 +437,7 @@ const processPayout = asyncErrorHandler(async (req, res) => {
 
     await group.save();
     console.log(`✅ Group updated - Turn ${group.currentTurn}/${group.maxMembers}`);
+    await groupEvents.onPayout(group, recipientUserId, transaction, { toBank: true });
 
     // 11. Return success response
     res.status(200).json({
@@ -499,8 +511,10 @@ const updateGroupStatus = asyncErrorHandler(async (req, res) => {
       throw new ValidationError('Invalid status');
     }
 
+    const previousStatus = group.status;
     group.status = status;
     await group.save();
+    await groupEvents.onStatusChanged(group, previousStatus);
 
     console.log(`✅ Group status updated to: ${status}`);
 

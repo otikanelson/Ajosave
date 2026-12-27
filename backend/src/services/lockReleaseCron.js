@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const Lock = require('../models/Lock');
 const Wallet = require('../models/Wallets');
 const Transaction = require('../models/Transactions');
+const { notify } = require('./notificationService');
 
 /**
  * Release expired date-based locks.
@@ -51,6 +52,15 @@ const startLockReleaseCron = () => {
             completedAt: new Date()
           });
           await transaction.save();
+
+          await notify({
+            userIds: [lock.userId],
+            category: 'payments',
+            type: 'lock_released',
+            title: `₦${Number(lock.amount).toLocaleString()} is unlocked`,
+            body: `${lock.label ? `"${lock.label}" reached its date.` : 'Your locked savings reached their date.'} It is back in your wallet.`,
+            data: { screen: 'wallet' }
+          });
 
           console.log(`✅ Released lock ${lock._id} for user ${lock.userId}`);
         } catch (err) {

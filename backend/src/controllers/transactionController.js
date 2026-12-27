@@ -4,6 +4,7 @@ const Transaction = require('../models/Transactions');
 const Wallet = require('../models/Wallets');
 const Group = require('../models/Groups');
 const mongoose = require('mongoose');
+const groupEvents = require('../services/groupEvents');
 const { asyncErrorHandler, ValidationError, NotFoundError } = require('../middlewares/errorHandler');
 
 /**
@@ -157,6 +158,7 @@ const createContribution = asyncErrorHandler(async (req, res) => {
 
     await group.save();
     console.log('✅ Group updated - Total pool:', group.totalPool);
+    await groupEvents.onContribution(group, userId, transaction);
 
     // 10. Return success response
     res.status(201).json({
@@ -365,6 +367,7 @@ const createWalletContribution = asyncErrorHandler(async (req, res) => {
   await group.save();
 
   console.log(`✅ Wallet contribution processed: ${transaction.transactionId}`);
+  await groupEvents.onContribution(group, userId, transaction);
 
   res.status(201).json({
     success: true,
@@ -506,6 +509,7 @@ const claimPayout = asyncErrorHandler(async (req, res) => {
   await group.save();
 
   console.log(`✅ Payout claimed: ${transaction.transactionId} — ₦${payoutAmount} to user ${userId}`);
+  await groupEvents.onPayout(group, userId, transaction);
 
   res.status(200).json({
     success: true,

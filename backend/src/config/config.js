@@ -25,7 +25,14 @@ const config = {
     // Token expiration time (30 minutes for access tokens)
     expiresIn: process.env.JWT_EXPIRES_IN || '30m',
     // Refresh token expiration (7 days)
-    refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d'
+    refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+    // The mobile app keeps its token in the phone's secure storage, so it stays signed in longer
+    mobileExpiresIn: process.env.JWT_MOBILE_EXPIRES_IN || '7d'
+  },
+
+  // Firebase (email verification). The project ID is public, not a secret.
+  firebase: {
+    projectId: process.env.FIREBASE_PROJECT_ID || ''
   },
 
   // Security Configuration
