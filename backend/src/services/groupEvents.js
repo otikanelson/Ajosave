@@ -35,7 +35,7 @@ const onMemberJoined = async (group, userId) => {
     category: 'groups',
     type: 'member_joined',
     title: `${name} joined ${group.name}`,
-    body: spots > 0 ? `${spots} ${spots === 1 ? 'spot' : 'spots'} left.` : 'Every spot is filled.',
+    body: spots > 0 ? `${spots} ${spots === 1 ? 'place' : 'places'} left.` : 'Every place is filled.',
     data: groupData(group)
   });
 };

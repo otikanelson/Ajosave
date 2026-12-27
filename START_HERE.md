@@ -2,12 +2,18 @@
 
 The zip has two folders. `mobile` replaces your whole mobile project. `backend` holds only the files that changed, so it does not touch the website.
 
+This replaces every earlier AjoSave-v6.zip. If you already copied one in, follow the same steps again.
+
+The backend files were checked against your website commit 455afac (27 December), which changed nothing in `backend`.
+
 ## 1. Mobile repo (Ajosave-mobile)
+
+The app now uses Expo SDK 58, the version Expo Go needs. Check that `node -v` says 22.13 or newer (22, 24 or 26).
 
 1. Commit or push what you have, so you can go back.
 2. Delete everything in the folder **except the hidden `.git` folder**.
 3. Copy everything from `mobile` in, including the files that start with a dot.
-4. Run `npm install`.
+4. Run `npm install`, then `npx expo start --go` and scan the code with your phone.
 
 If you would rather delete by name, remove: `app`, `assets`, `components`, `constants`, `contexts`, `hooks`, `services`, `types`, `utils`, `.vscode`, `node_modules`, `package-lock.json`, `babel.config.js`, `jest.setup.js`, `ONBOARDING_FLOW.md`. If you leave the old `app` folder, old screens will still open.
 
