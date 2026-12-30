@@ -33,7 +33,7 @@ const ToastItem = ({ id, type = 'info', message, onRemove }) => {
   const Icon = ICONS[type] || Info;
 
   return (
-    <div className={`flex items-start gap-3 border rounded-lg px-4 py-3 shadow-lg shadow-ink/10 w-80 max-w-full pointer-events-auto ${STYLES[type]}`}
+    <div className={`flex items-start gap-3 border rounded-[10px] px-4 py-3 shadow-lg shadow-ink/10 w-80 max-w-full pointer-events-auto ${STYLES[type]}`}
       style={{ animation: 'slideIn 0.2s ease-out' }}>
       <Icon className={`w-5 h-5 flex-shrink-0 mt-0.5 ${ICON_COLORS[type]}`} />
       <p className="text-sm flex-1 leading-snug">{message}</p>
@@ -80,7 +80,7 @@ export const ToastProvider = ({ children }) => {
     <ToastContext.Provider value={api.current}>
       {children}
       <style>{`@keyframes slideIn { from { opacity:0; transform:translateX(100%); } to { opacity:1; transform:translateX(0); } }`}</style>
-      <div role="status" className="fixed bottom-20 md:bottom-4 inset-x-4 sm:left-auto z-[70] flex flex-col gap-2 items-end pointer-events-none">
+      <div role="status" className="font-brand fixed bottom-20 md:bottom-4 inset-x-4 sm:left-auto z-[70] flex flex-col gap-2 items-end pointer-events-none">
         {toasts.map(t => (
           <ToastItem key={t.id} {...t} onRemove={remove} />
         ))}

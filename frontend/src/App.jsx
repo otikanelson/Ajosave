@@ -28,6 +28,7 @@ import ResetPassword from './pages/auth/ResetPassword'
 import Dashboard from './pages/Dashboard'
 import Groups from './pages/Groups'
 import GroupDetail from './pages/GroupDetail'
+import GroupInvite from './pages/GroupInvite'
 import Payment from './pages/Payment'
 import Wallet from './pages/Wallet'
 import CreateGroup from './components/groups/CreateGroup'
@@ -52,7 +53,7 @@ const ProtectedRoute = ({ children }) => {
   
   if (isAuthenticated && pendingOtp) return <Navigate to="/auth" replace />
   
-  return isAuthenticated ? children : <Navigate to="/auth" replace />
+  return isAuthenticated ? children : <Navigate to="/auth/signin" replace />
 }
 
 // Public Route Component (redirect to dashboard if already authenticated)
@@ -222,6 +223,16 @@ const AppContent = () => {
             <ProtectedRoute>
               <Layout>
                 <GroupDetail />
+              </Layout>
+            </ProtectedRoute>
+          } 
+        />
+        <Route 
+          path="/groups/:id/invite" 
+          element={
+            <ProtectedRoute>
+              <Layout>
+                <GroupInvite />
               </Layout>
             </ProtectedRoute>
           } 

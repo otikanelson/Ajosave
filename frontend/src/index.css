@@ -35,6 +35,13 @@
   src: local('Nunito Bold'), url(https://fonts.gstatic.com/s/nunito/v26/XRXI3I6Li01BKofiOc5wtlZ2di8HDFwqdTQ3j77e.woff2) format('woff2');
 }
 
+/* Poppins, with a naira sign added because the original has none */
+@font-face { font-family: 'Poppins'; font-weight: 400; font-display: swap; src: url('./assets/fonts/Poppins-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 400; font-style: italic; font-display: swap; src: url('./assets/fonts/Poppins-Italic.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 500; font-display: swap; src: url('./assets/fonts/Poppins-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 600; font-display: swap; src: url('./assets/fonts/Poppins-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 700; font-display: swap; src: url('./assets/fonts/Poppins-Bold.woff2') format('woff2'); }
+
 /* Default: Hide all scrollbars */
 * {
   scrollbar-width: none;
@@ -95,7 +102,7 @@ html, body {
 html:has(.app-shell),
 .app-shell * {
   scrollbar-width: thin;
-  scrollbar-color: #C5CDD9 transparent;
+  scrollbar-color: #CBD3DF transparent;
 }
 
 html:has(.app-shell) body {
@@ -103,7 +110,7 @@ html:has(.app-shell) body {
 }
 
 .app-shell :focus-visible {
-  outline: 2px solid #2760d3;
+  outline: 2px solid #2D69FF;
   outline-offset: 2px;
 }
 

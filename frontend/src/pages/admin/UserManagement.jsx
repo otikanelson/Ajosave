@@ -16,7 +16,7 @@ const TONE = {
 }
 
 const StatusText = ({ status }) => (
-  <span className={`font-semibold capitalize ${TONE[status] || 'text-ink-soft'}`}>{status}</span>
+  <span className={`font-medium capitalize ${TONE[status] || 'text-ink-soft'}`}>{status}</span>
 )
 
 export default function UserManagement() {
@@ -120,7 +120,7 @@ export default function UserManagement() {
       label: 'Name',
       render: (user) => (
         <>
-          <p className="font-semibold text-ink">{user.firstName} {user.lastName}</p>
+          <p className="font-medium text-ink">{user.firstName} {user.lastName}</p>
           <p className="text-sm text-ink-soft break-all">{user.email || 'No email'}</p>
           <p className="sm:hidden text-sm text-ink-soft">{user.phoneNumber}</p>
         </>
@@ -154,7 +154,7 @@ export default function UserManagement() {
           aria-label="KYC status"
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className="h-11 px-3 rounded-lg border border-line-strong bg-white text-[15px] text-ink focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
+          className="h-11 px-3 rounded-[10px] border border-line-strong bg-white text-sm text-ink focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
         >
           <option value="all">Any KYC status</option>
           <option value="verified">Verified</option>

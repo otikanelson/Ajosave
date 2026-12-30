@@ -1,18 +1,19 @@
 // frontend/src/pages/Payment.jsx
 
 import React, { useState, useEffect } from 'react'
-import { Check, ChevronLeft } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import groupService from '../services/groupServices'
 import { api } from '../services/api'
 import walletService from '../services/walletServices'
-import Button from '../components/ui/Button'
+import Button, { ActionButton } from '../components/ui/Button'
+import BalanceCard from '../components/Wallet/BalanceCard'
 import { RadioList } from '../components/ui/Input'
-import { Page, PageHeader, Section, Split, Facts } from '../components/ui/Page'
+import { Page, PageHeader, Section, Split, Facts, TextLink } from '../components/ui/Page'
 import { PageSkeleton, ErrorState, EmptyState, Notice } from '../components/ui/States'
-import GroupRow from '../components/groups/GroupRow'
+import { GroupList } from '../components/groups/GroupRow'
 import { naira, dueText, daysUntil } from '../utils/format'
-import { isMyTurn as isTurnOf, potSize, groupStage } from '../utils/rotation'
+import { byUrgency, isMyTurn as isTurnOf, potSize, groupStage } from '../utils/rotation'
 
 const Payment = () => {
   const { user } = useAuth()
@@ -47,7 +48,7 @@ const Payment = () => {
       const activeGroups = (groupRes.data.groups || []).filter(
         g => g.status === 'active' || g.status === 'pending'
       )
-      setGroups(activeGroups)
+      setGroups(activeGroups.sort(byUrgency(user)))
       setWalletData(walletRes.data.wallet)
     } catch (err) {
       setError('Failed to load payment options')
@@ -196,35 +197,34 @@ const Payment = () => {
                 const stillToCome = Math.max(0, pot - (group.totalPool || 0))
                 const overdue = group.nextContribution && daysUntil(group.nextContribution) < 0
                 return (
-                  <section key={group._id} aria-label={group.name} className="border border-line-strong rounded-xl">
-                    <div className="px-5 pt-4 pb-3 border-b border-line">
-                      <h2 className="text-[17px] font-bold text-ink">{group.name}</h2>
-                      <p className="text-ink-soft">{groupStage(group)}, your turn to collect</p>
+                  <section key={group._id} aria-label={group.name} className="border border-primary-200 rounded-[14px] overflow-hidden">
+                    <div className="bg-primary-600 text-white px-5 h-[50px] flex items-center justify-between gap-4">
+                      <h2 className="font-semibold text-base truncate">{group.name}</h2>
+                      <p className="font-medium whitespace-nowrap">{groupStage(group)}</p>
                     </div>
-                    <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-line">
-                      <div className="p-5 flex flex-col">
-                        <p className="text-ink-soft">Your contribution</p>
-                        <p className="text-2xl font-bold text-ink">{naira(group.contributionAmount)}</p>
-                        <p className={`mt-1 mb-5 ${overdue ? 'text-bad font-semibold' : 'text-ink-soft'}`}>
+                    <div className="grid grid-cols-2 divide-x divide-line">
+                      <div className="p-4 sm:p-5">
+                        <p className="text-[13px] text-ink-soft">Your contribution</p>
+                        <p className="text-[22px] leading-[31px] font-semibold text-ink">{naira(group.contributionAmount)}</p>
+                        <p className={`text-xs ${overdue ? 'text-bad font-medium' : 'text-ink-soft'}`}>
                           {group.nextContribution ? `${overdue ? 'Was due' : 'Due'} ${dueText(group.nextContribution)}` : 'No due date set'}
                         </p>
-                        <Button className="mt-auto self-start" onClick={() => handleGroupSelect(group)}>Pay {naira(group.contributionAmount)}</Button>
                       </div>
-                      <div className="p-5 flex flex-col">
-                        <p className="text-ink-soft">Your payout</p>
-                        <p className="text-2xl font-bold text-ink">{naira(pot)}</p>
-                        <p className="mt-1 mb-5 text-ink-soft">
-                          {stillToCome === 0 ? 'Everyone has paid in' : `Waiting for ${naira(stillToCome)} more`}
-                        </p>
-                        <Button
-                          className="mt-auto self-start"
-                          variant={stillToCome === 0 ? 'primary' : 'secondary'}
-                          disabled={processing || stillToCome > 0}
-                          onClick={() => handleClaimPayout(group)}
-                        >
-                          Collect {naira(pot)}
-                        </Button>
+                      <div className="p-4 sm:p-5">
+                        <p className="text-[13px] text-ink-soft">Your payout</p>
+                        <p className="text-[22px] leading-[31px] font-semibold text-ink">{naira(pot)}</p>
+                        <p className="text-xs text-ink-soft">{stillToCome === 0 ? 'Everyone has paid in' : `Waiting for ${naira(stillToCome)} more`}</p>
                       </div>
+                    </div>
+                    <div className="px-4 sm:px-5 pb-5 space-y-2">
+                      {stillToCome === 0 ? (
+                        <ActionButton compact busy={processing} onClick={() => handleClaimPayout(group)}>Collect {naira(pot)}</ActionButton>
+                      ) : (
+                        <>
+                          <ActionButton compact onClick={() => handleGroupSelect(group)}>Pay {naira(group.contributionAmount)}</ActionButton>
+                          <Button block variant="secondary" disabled>Collect {naira(pot)}</Button>
+                        </>
+                      )}
                     </div>
                   </section>
                 )
@@ -232,18 +232,14 @@ const Payment = () => {
 
               {waiting.length > 0 && (
                 <Section title="Not your turn yet">
-                  <ul className="border-t border-line">
-                    {waiting.map((group) => <GroupRow key={group._id} group={group} user={user} />)}
-                  </ul>
+                  <GroupList groups={waiting} user={user} columns="" />
                 </Section>
               )}
             </>
           }
           side={
-            <Section title="Wallet">
-              <p className="text-ink-soft">Available to use</p>
-              <p className="text-[26px] leading-tight font-bold text-ink">{naira(availableBalance)}</p>
-              <Button to="/wallet?open=add" size="sm" variant="secondary" className="mt-3">Add money</Button>
+            <Section title="Pay from your wallet" action={<TextLink to="/wallet?open=add">Add money</TextLink>}>
+              <BalanceCard wallet={walletData} />
             </Section>
           }
         />
@@ -254,21 +250,13 @@ const Payment = () => {
   // ── Confirm the payment ─────────────────────────────────────────────────────
   if (paymentStep === 'paymentDetails') {
     return (
-      <Page>
-        <div className="max-w-lg">
-          <button
-            type="button"
-            onClick={() => setPaymentStep('selectGroup')}
-            disabled={processing}
-            className="inline-flex items-center gap-1 -ml-1 mb-3 text-sm font-semibold text-ink-soft hover:text-ink disabled:opacity-50"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            Pay
-          </button>
-          <h1 className="text-[26px] leading-tight font-bold text-ink">Pay {naira(contributionAmount)}</h1>
-          <p className="mt-1 text-ink-soft">Your contribution to {selectedGroup?.name}</p>
-
-          <div className="mt-7 space-y-6">
+      <Page form>
+        <PageHeader
+          back={{ label: 'Pay', onClick: () => setPaymentStep('selectGroup'), disabled: processing }}
+          title={`Pay ${naira(contributionAmount)}`} subtitle={`Your contribution to ${selectedGroup?.name}`}
+        />
+        <div className="mx-auto max-w-lg">
+          <div className="space-y-6">
             {error && <Notice>{error}</Notice>}
             {!myTurn && <Notice tone="warn">It’s not your turn to contribute to this group yet.</Notice>}
 
@@ -297,11 +285,11 @@ const Payment = () => {
                 )
             )}
 
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={handlePay} disabled={!canPay} busy={processing}>
+            <div className="space-y-2">
+              <ActionButton onClick={handlePay} disabled={!canPay && !processing} busy={processing}>
                 {processing ? 'Paying' : `Pay ${naira(contributionAmount)}`}
-              </Button>
-              {paymentMethod === 'wallet' && !hasEnoughBalance && <Button to="/wallet?open=add" variant="secondary">Add money</Button>}
+              </ActionButton>
+              {paymentMethod === 'wallet' && !hasEnoughBalance && <Button block to="/wallet?open=add" variant="secondary">Add money</Button>}
             </div>
           </div>
         </div>
@@ -313,18 +301,20 @@ const Payment = () => {
   const amount = successData?.transaction?.amount
   return (
     <Page>
-      <div className="max-w-lg">
-        <span className="flex items-center justify-center w-11 h-11 rounded-full bg-good text-white mb-4">
-          <Check className="w-6 h-6" strokeWidth={3} aria-hidden="true" />
-        </span>
-        <h1 className="text-[26px] leading-tight font-bold text-ink">
-          {successData?.isPayout ? `You collected ${naira(amount)}` : `You paid ${naira(amount)}`}
-        </h1>
-        <p className="mt-1 text-ink-soft">
-          {successData?.isPayout
-            ? `The payout from ${selectedGroup?.name} is in your wallet.`
-            : `Your contribution to ${selectedGroup?.name} is in.`}
-        </p>
+      <div className="mx-auto max-w-lg pt-6">
+        <div className="text-center">
+          <span className="inline-flex items-center justify-center w-[116px] h-[116px] rounded-full bg-good-fill text-white mb-6">
+            <Check className="w-16 h-16" strokeWidth={3.2} aria-hidden="true" />
+          </span>
+          <h1 className="text-2xl font-semibold text-primary-600">
+            {successData?.isPayout ? `You collected ${naira(amount)}` : `You paid ${naira(amount)}`}
+          </h1>
+          <p className="mt-0.5 text-ink-soft">
+            {successData?.isPayout
+              ? `The payout from ${selectedGroup?.name} is in your wallet.`
+              : `Your contribution to ${selectedGroup?.name} is in.`}
+          </p>
+        </div>
         {successData?.transaction && (
           <Facts className="mt-7" rows={[
             ['Group', selectedGroup?.name],
@@ -333,7 +323,7 @@ const Payment = () => {
             ['Wallet balance', successData.updatedWallet?.availableBalance !== undefined && naira(successData.updatedWallet.availableBalance)],
           ].filter(([, value]) => value)} />
         )}
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div className="mt-6 flex flex-col gap-2">
           <Button to={`/groups/${selectedGroup?._id}`}>View group</Button>
           <Button
             variant="secondary"

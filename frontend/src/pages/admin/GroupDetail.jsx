@@ -29,7 +29,7 @@ const memberColumns = [
     label: 'Name',
     render: (member) => (
       <>
-        <p className="font-semibold text-ink">
+        <p className="font-medium text-ink">
           {memberName(member)}
           {member.role?.toLowerCase() === 'admin' && <span className="font-normal text-ink-soft"> (admin)</span>}
         </p>
@@ -45,7 +45,7 @@ const memberColumns = [
     render: (member) => (
       <>
         {member.contributionsMade ?? 0}
-        {member.missedContributions > 0 && <span className="font-semibold text-bad">, {member.missedContributions} missed</span>}
+        {member.missedContributions > 0 && <span className="font-medium text-bad">, {member.missedContributions} missed</span>}
       </>
     ),
   },
@@ -55,7 +55,7 @@ const memberColumns = [
     className: 'text-right',
     render: (member) => {
       const status = MEMBER_STATUS[member.status] || MEMBER_STATUS.pending
-      return <span className={`font-semibold ${status.tone}`}>{status.text}</span>
+      return <span className={`font-medium ${status.tone}`}>{status.text}</span>
     },
   },
 ]
@@ -66,14 +66,14 @@ const transactionColumns = [
     label: 'Type',
     render: (tx) => (
       <>
-        <p className="font-semibold text-ink">{txLabel(tx.type)}</p>
+        <p className="font-medium text-ink">{txLabel(tx.type)}</p>
         <p className="text-sm text-ink-soft break-all">{tx.transactionId || tx._id?.slice(-8)}</p>
       </>
     ),
   },
   { key: 'date', label: 'Date', className: 'whitespace-nowrap', render: (tx) => (tx.createdAt ? shortDate(tx.createdAt) : 'Unknown') },
-  { key: 'status', label: 'Status', render: (tx) => <span className={`font-semibold capitalize ${TX_TONE[tx.status] || 'text-ink-soft'}`}>{tx.status}</span> },
-  { key: 'amount', label: 'Amount', className: 'text-right', render: (tx) => <span className="font-bold">{naira(tx.amount)}</span> },
+  { key: 'status', label: 'Status', render: (tx) => <span className={`font-medium capitalize ${TX_TONE[tx.status] || 'text-ink-soft'}`}>{tx.status}</span> },
+  { key: 'amount', label: 'Amount', className: 'text-right', render: (tx) => <span className="font-semibold">{naira(tx.amount)}</span> },
 ]
 
 export default function GroupDetail() {

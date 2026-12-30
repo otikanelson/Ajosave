@@ -30,13 +30,13 @@ const ChatList = ({ groups, activeId }) => {
                 <Link
                   to={`/groups/${group._id}/chat`}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 px-2 py-2.5 rounded-lg ${active ? 'bg-primary-50' : 'hover:bg-wash'}`}
+                  className={`flex items-center gap-3 px-2 py-2.5 rounded-[10px] ${active ? 'bg-primary-50' : 'hover:bg-wash'}`}
                 >
-                  <span className="w-10 h-10 rounded-full bg-primary-100 text-primary-800 text-sm font-bold flex items-center justify-center flex-shrink-0">
+                  <span className="w-10 h-10 rounded-full bg-primary-100 text-primary-700 text-sm font-semibold flex items-center justify-center flex-shrink-0">
                     {initials(group.name)}
                   </span>
                   <span className="min-w-0">
-                    <span className="block font-semibold text-ink truncate">{group.name}</span>
+                    <span className="block font-medium text-ink truncate">{group.name}</span>
                     <span className="block text-sm text-ink-soft truncate">
                       {group.status === 'active' ? plural(group.members?.length ?? 0, 'member') : groupStage(group)}
                     </span>
@@ -53,9 +53,9 @@ const ChatList = ({ groups, activeId }) => {
 
 /** Fills the screen below the phone top bar and above the tab bar; full height on desktop. */
 export const ChatFrame = ({ list, children, showListOnPhone }) => (
-  <div className="flex h-[calc(100dvh-7.5rem)] md:h-dvh">
+  <div className="flex h-[calc(100dvh-8rem)] md:h-dvh">
     <div className={`${showListOnPhone ? 'flex' : 'hidden'} lg:flex flex-col w-full lg:w-[300px] flex-shrink-0 min-h-0 lg:border-r border-line`}>
-      <h1 className="px-4 pt-6 lg:pt-10 pb-4 text-[26px] leading-tight font-bold text-ink">Chats</h1>
+      <h1 className="px-4 pt-4 lg:pt-9 pb-3 text-2xl font-semibold text-ink">Chats</h1>
       {list}
     </div>
     <div className={`${showListOnPhone ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 min-h-0 flex-col`}>{children}</div>

@@ -10,7 +10,7 @@ export const PageSkeleton = ({ label = 'Loading' }) => (
   <Page>
     <div className="animate-pulse" role="status" aria-label={label}>
       <Bar className="h-7 w-52 mb-10" />
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-x-14 gap-y-10">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-x-12 gap-y-8">
         <div>
           <Bar className="h-60 w-full mb-10" />
           <RowsSkeleton />
@@ -39,11 +39,11 @@ export const RowsSkeleton = ({ rows = 4 }) => (
 
 export const Notice = ({ tone = 'error', children }) => {
   const tones = {
-    error: 'border-bad/30 bg-bad/5 text-bad',
-    warn: 'border-due/30 bg-due/5 text-due',
+    error: 'border-bad/30 bg-[#FFF4F3] text-bad',
+    warn: 'border-due/30 bg-[#FFF9EE] text-due',
   }
   return (
-    <div role={tone === 'error' ? 'alert' : undefined} className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[15px] ${tones[tone]}`}>
+    <div role={tone === 'error' ? 'alert' : undefined} className={`flex items-start gap-2.5 rounded-[10px] border px-3.5 py-3 text-sm ${tones[tone]}`}>
       <AlertCircle className="w-[18px] h-[18px] mt-0.5 flex-shrink-0" aria-hidden="true" />
       <div className="min-w-0">{children}</div>
     </div>
@@ -53,8 +53,8 @@ export const Notice = ({ tone = 'error', children }) => {
 export const ErrorState = ({ title, message, onRetry, children }) => (
   <Page>
     <div className="max-w-md pt-6" role="alert">
-      <h1 className="text-xl font-bold text-ink">{title}</h1>
-      <p className="mt-2 text-[15px] text-ink-soft">{message}</p>
+      <h1 className="text-xl font-semibold text-ink">{title}</h1>
+      <p className="mt-2 text-sm text-ink-soft">{message}</p>
       <div className="mt-5 flex gap-2">
         <Button onClick={onRetry}>Try again</Button>
         {children}
@@ -64,9 +64,9 @@ export const ErrorState = ({ title, message, onRetry, children }) => (
 )
 
 export const EmptyState = ({ title, children, actions }) => (
-  <div className="border-y border-line py-8">
-    <p className="text-[17px] font-bold text-ink">{title}</p>
-    {children && <p className="mt-1 text-[15px] text-ink-soft max-w-md">{children}</p>}
+  <div className="bg-wash rounded-[14px] p-6">
+    <p className="text-base font-semibold text-ink">{title}</p>
+    {children && <p className="mt-1 text-sm text-ink-soft max-w-md">{children}</p>}
     {actions && <div className="mt-5 flex flex-wrap gap-2">{actions}</div>}
   </div>
 )

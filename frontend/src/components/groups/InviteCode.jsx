@@ -7,9 +7,9 @@ import { useInvite } from '../../hooks/useInvite'
 const InviteCode = ({ group }) => {
   const { copyCode, shareInvite } = useInvite()
   return (
-    <div>
-      <p className="font-bold text-2xl tracking-[0.14em] text-ink select-all">{group.invitationCode}</p>
-      <div className="mt-3 flex gap-2">
+    <div className="text-center">
+      <p className="font-semibold text-[26px] leading-9 tracking-[0.15em] text-primary-600 select-all">{group.invitationCode}</p>
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
         <Button size="sm" variant="secondary" icon={Copy} onClick={() => copyCode(group)}>Copy code</Button>
         <Button size="sm" variant="secondary" icon={Share2} onClick={() => shareInvite(group)}>Share invite</Button>
       </div>

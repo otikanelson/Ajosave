@@ -9,18 +9,18 @@ import logo from '../../assets/images/logo.png';
 
 // The logo file has a wide white margin, so it is cropped to the blue mark here.
 const Brand = ({ to, suffix }) => (
-  <Link to={to} className="inline-flex items-center gap-2.5 rounded-lg">
+  <Link to={to} className="inline-flex items-center gap-2.5 rounded-[10px]">
     <span className="w-8 h-8 rounded-full overflow-hidden flex-shrink-0">
       <img src={logo} alt="" className="w-full h-full scale-[2.24]" />
     </span>
-    <span className="text-lg font-bold text-ink">
+    <span className="text-xl font-semibold text-primary-600">
       AjoSave{suffix && <span className="font-normal text-ink-soft"> {suffix}</span>}
     </span>
   </Link>
 );
 
 const Avatar = ({ name }) => (
-  <span className="w-9 h-9 rounded-full bg-primary-100 text-primary-800 font-bold text-sm flex items-center justify-center flex-shrink-0">
+  <span className="w-9 h-9 rounded-full bg-primary-100 text-primary-700 font-semibold text-sm flex items-center justify-center flex-shrink-0">
     {name?.[0]?.toUpperCase() ?? 'U'}
   </span>
 );
@@ -54,15 +54,15 @@ const AccountMenu = ({ account, onLogout }) => {
         <Avatar name={account.name} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-xl border border-line-strong shadow-lg shadow-ink/10 overflow-hidden">
+        <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-[14px] border border-line-strong shadow-lg shadow-ink/10 overflow-hidden">
           <div className="px-4 py-3 border-b border-line">
-            <p className="font-semibold text-ink truncate">{account.name}</p>
+            <p className="font-medium text-ink truncate">{account.name}</p>
             <p className="text-sm text-ink-soft truncate">{account.detail}</p>
           </div>
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-3 px-4 h-12 text-[15px] font-semibold text-ink hover:bg-wash focus-visible:-outline-offset-2"
+            className="w-full flex items-center gap-3 px-4 h-12 text-sm font-medium text-ink hover:bg-wash focus-visible:-outline-offset-2"
           >
             <LogOut className="w-[18px] h-[18px] text-ink-soft" aria-hidden="true" />
             Log out
@@ -82,14 +82,14 @@ const AppShell = ({ navigation, isActive, account, onLogout, home, brandSuffix, 
   const { pathname } = useLocation();
 
   return (
-    <div className="app-shell min-h-dvh bg-white text-ink text-[15px]">
+    <div className="app-shell font-brand min-h-dvh bg-white text-ink text-sm">
 
       {/* Sidebar, desktop */}
       {showNav && (
-        <aside className="hidden md:flex flex-col w-60 fixed inset-y-0 left-0 z-40 bg-wash border-r border-line">
+        <aside className="hidden md:flex flex-col w-60 fixed inset-y-0 left-0 z-40 bg-white border-r border-line">
           <div className="px-5 pt-7 pb-6"><Brand to={home} suffix={brandSuffix} /></div>
 
-          <nav aria-label="Main" className="flex-1 px-3 space-y-1 overflow-y-auto">
+          <nav aria-label="Main" className="flex-1 px-4 pt-0.5 space-y-2 overflow-y-auto">
             {navigation.map((item) => {
               const Icon = item.icon;
               const active = isActive(item, pathname);
@@ -98,11 +98,11 @@ const AppShell = ({ navigation, isActive, account, onLogout, home, brandSuffix, 
                   key={item.path}
                   to={item.path}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 h-11 px-3 rounded-lg font-semibold transition-colors ${
-                    active ? 'bg-white text-ink ring-1 ring-line' : 'text-ink-soft hover:text-ink hover:bg-line/50'
+                  className={`flex items-center gap-3 h-12 px-3.5 rounded-[10px] font-medium transition-colors ${
+                    active ? 'bg-primary-600 text-white' : 'bg-wash text-ink hover:bg-primary-100'
                   }`}
                 >
-                  <Icon className={`w-5 h-5 ${active ? 'text-primary-600' : ''}`} aria-hidden="true" />
+                  <Icon className="w-5 h-5" strokeWidth={1.9} aria-hidden="true" />
                   {item.label}
                 </Link>
               );
@@ -114,7 +114,7 @@ const AppShell = ({ navigation, isActive, account, onLogout, home, brandSuffix, 
               <div className="flex items-center gap-3 px-3 py-2">
                 <Avatar name={account.name} />
                 <div className="min-w-0">
-                  <p className="font-semibold text-ink truncate leading-tight">{account.name}</p>
+                  <p className="font-medium text-ink truncate leading-tight">{account.name}</p>
                   <p className="text-[13px] text-ink-soft truncate">{account.detail}</p>
                 </div>
               </div>
@@ -122,7 +122,7 @@ const AppShell = ({ navigation, isActive, account, onLogout, home, brandSuffix, 
             <button
               type="button"
               onClick={onLogout}
-              className="w-full flex items-center gap-3 h-11 px-3 rounded-lg font-semibold text-ink-soft hover:text-ink hover:bg-line/50 transition-colors"
+              className="w-full flex items-center gap-3 h-11 px-3 rounded-[10px] font-medium text-ink-soft hover:text-ink hover:bg-wash transition-colors"
             >
               <LogOut className="w-5 h-5" aria-hidden="true" />
               Log out
@@ -135,17 +135,17 @@ const AppShell = ({ navigation, isActive, account, onLogout, home, brandSuffix, 
 
         {/* Top bar, phones */}
         {showNav && (
-          <header className="md:hidden sticky top-0 z-30 h-14 px-4 flex items-center justify-between bg-white border-b border-line">
+          <header className="md:hidden sticky top-0 z-30 h-14 px-5 flex items-center justify-between bg-white">
             <Brand to={home} suffix={brandSuffix} />
             {account && <AccountMenu account={account} onLogout={onLogout} />}
           </header>
         )}
 
-        <main className={showNav ? 'pb-16 md:pb-0' : ''}>{children}</main>
+        <main className={showNav ? 'pb-[72px] md:pb-0' : ''}>{children}</main>
 
         {/* Tab bar, phones */}
         {showNav && (
-          <nav aria-label="Main" className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 flex bg-white border-t border-line">
+          <nav aria-label="Main" className="md:hidden fixed bottom-0 inset-x-0 z-40 flex gap-2 px-4 py-2 bg-white border-t border-line">
             {navigation.map((item) => {
               const Icon = item.icon;
               const active = isActive(item, pathname);
@@ -154,11 +154,11 @@ const AppShell = ({ navigation, isActive, account, onLogout, home, brandSuffix, 
                   key={item.path}
                   to={item.path}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex-1 flex flex-col items-center justify-center gap-1 text-xs font-semibold focus-visible:-outline-offset-2 ${
-                    active ? 'text-primary-600' : 'text-ink-soft'
+                  className={`flex-1 min-w-0 h-[54px] rounded-[10px] flex flex-col items-center justify-center gap-0.5 text-[11.5px] leading-4 font-medium transition-colors ${
+                    active ? 'bg-primary-600 text-white' : 'bg-wash text-ink'
                   }`}
                 >
-                  <Icon className="w-[22px] h-[22px]" strokeWidth={active ? 2.4 : 2} aria-hidden="true" />
+                  <Icon className="w-[21px] h-[21px]" strokeWidth={1.9} aria-hidden="true" />
                   {item.label}
                 </Link>
               );

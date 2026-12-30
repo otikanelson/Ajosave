@@ -3,6 +3,14 @@
 export const naira = (value) =>
   `₦${Number(value ?? 0).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
 
+/** ₦61,500 and .00, for the balance card */
+export const nairaParts = (value) => {
+  const text = `₦${Math.max(0, Number(value) || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return [text.slice(0, -3), text.slice(-3)]
+}
+
+export const capitalise = (text) => text.replace(/^./, (c) => c.toUpperCase())
+
 /** 29 Dec. The year is added when the date is more than about ten months away, or when withYear is set. */
 export const shortDate = (value, withYear = false) => {
   if (!value) return ''
@@ -25,6 +33,22 @@ const startOfDay = (value) => {
 }
 
 export const daysUntil = (value) => Math.round((startOfDay(value) - startOfDay(new Date())) / 86400000)
+
+/** Heading over a list of payments: Today, Yesterday, then the month */
+export const dayGroup = (value) => {
+  const away = daysUntil(value)
+  if (away >= 0) return 'Today'
+  if (away === -1) return 'Yesterday'
+  return monthLabel(value) === monthLabel(new Date()) ? 'Earlier this month' : monthLabel(value)
+}
+
+/** 25th December, 2026 */
+export const longDate = (value) => {
+  const d = new Date(value)
+  const n = d.getDate()
+  const end = n > 10 && n < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'
+  return `${n}${end} ${d.toLocaleDateString('en-GB', { month: 'long' })}, ${d.getFullYear()}`
+}
 
 /** today, tomorrow, on 29 Dec, 3 days ago */
 export const dueText = (value) => {

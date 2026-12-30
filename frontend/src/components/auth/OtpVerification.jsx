@@ -3,6 +3,9 @@ import { AlertCircle, RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import LoadingSpinner from '../common/LoadingSpinner';
 import { useToast } from '../common/Toast';
+import { ActionButton } from '../ui/Button';
+import { TextLink } from '../ui/Page';
+import { CodeBoxes } from './AuthFrame';
 
 /**
  * OTP Verification component.
@@ -12,9 +15,10 @@ import { useToast } from '../common/Toast';
  *   email           - string (for display, preferred)
  *   onSuccess       - fn({ user, token }) | fn() — called on success
  *   onBack          - fn()
+ *   framed          - true inside AuthFrame: the look of the step-by-step pages
  *   verifyEndpoint  - string (default: '/auth/verify-otp'; use '/auth/verify-email-otp' for signup email step)
  */
-const OtpVerification = ({ userId, phoneNumber, email, onSuccess, onBack, verifyEndpoint = '/auth/verify-otp' }) => {
+const OtpVerification = ({ userId, phoneNumber, email, onSuccess, onBack, framed, verifyEndpoint = '/auth/verify-otp' }) => {
   const toast = useToast();
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [timer, setTimer] = useState(60);
@@ -105,6 +109,18 @@ const OtpVerification = ({ userId, phoneNumber, email, onSuccess, onBack, verify
 
   const isComplete = otp.every(d => d !== '');
 
+  if (framed) {
+    return (
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleVerify(); }}>
+        <CodeBoxes digits={otp} onDigit={handleChange} onKey={handleKeyDown} onPaste={handlePaste} refs={inputRefs} disabled={isLoading} />
+        <p className="text-center text-ink-soft" role="status">
+          {isResending ? 'Sending a new code' : canResend ? <TextLink onClick={handleResend}>Send a new code</TextLink> : `You can ask for a new code in ${timer}s`}
+        </p>
+        <div className="pt-4"><ActionButton type="submit" busy={isLoading} disabled={!isComplete}>{isLoading ? 'Checking' : 'Sign in'}</ActionButton></div>
+      </form>
+    );
+  }
+
   return (
     <div>
 
@@ -121,9 +137,9 @@ const OtpVerification = ({ userId, phoneNumber, email, onSuccess, onBack, verify
             onChange={e => handleChange(e.target.value, i)}
             onKeyDown={e => handleKeyDown(e, i)}
             disabled={isLoading}
-            className={`w-12 h-14 text-center text-2xl font-bold border-2 rounded-xl focus:outline-none transition-colors text-white ${digit
-                ? 'border-deepBlue-400 bg-deepBlue-900 focus:border-deepBlue-300'
-                : 'border-deepBlue-800 bg-deepBlue-950 focus:border-deepBlue-500'
+            className={`w-12 h-14 text-center text-2xl font-bold border-2 rounded-xl focus:outline-none transition-colors text-deepBlue-900 bg-white ${digit
+                ? 'border-deepBlue-400 focus:border-deepBlue-300'
+                : 'border-deepBlue-200 focus:border-deepBlue-500'
               }`}
           />
         ))}

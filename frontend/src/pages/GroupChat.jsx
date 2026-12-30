@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronLeft, Send, Check, CheckCheck } from 'lucide-react'
+import { ArrowLeft, Send, Check, CheckCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import groupService from '../services/groupServices'
 import Button from '../components/ui/Button'
@@ -107,7 +107,7 @@ function shouldShowDateDivider(messages, index) {
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 const DateDivider = ({ label }) => (
-  <p className="my-5 text-center text-sm font-semibold text-ink-soft">{label}</p>
+  <p className="my-5 text-center text-sm font-medium text-ink-soft">{label}</p>
 )
 
 const SystemMessage = ({ content }) => (
@@ -119,16 +119,16 @@ const Message = ({ message, isOwn, startsRun }) => (
     {!isOwn && (
       <span className="w-8 flex-shrink-0">
         {startsRun && (
-          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-primary-100 text-primary-800 text-xs font-bold" aria-hidden="true">
+          <span className="flex items-center justify-center w-8 h-8 rounded-full bg-primary-100 text-primary-700 text-xs font-semibold" aria-hidden="true">
             {initials(message.senderName)}
           </span>
         )}
       </span>
     )}
     <div className={`max-w-[80%] sm:max-w-[65%] flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
-      {!isOwn && startsRun && <p className="mb-1 text-sm font-semibold text-ink">{message.senderName}</p>}
+      {!isOwn && startsRun && <p className="mb-1 text-sm font-medium text-ink">{message.senderName}</p>}
       <div className={`px-3.5 py-2 rounded-2xl ${isOwn ? 'bg-primary-600 text-white rounded-br-md' : 'bg-wash text-ink rounded-bl-md'}`}>
-        <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
+        <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{message.content}</p>
       </div>
       <p className="mt-1 flex items-center gap-1.5 text-[13px] text-ink-soft">
         {message.reactions.map((r) => (
@@ -221,11 +221,11 @@ const GroupChat = () => {
   return (
     <ChatFrame list={groups === null ? <div className="px-4"><RowsSkeleton /></div> : groups.length > 0 && <ChatList groups={groups} activeId={id} />}>
       <header className="flex items-center gap-2 h-16 pl-2 pr-4 lg:px-6 border-b border-line flex-shrink-0">
-        <Link to="/chats" aria-label="All chats" className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-soft hover:bg-wash">
-          <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+        <Link to="/chats" aria-label="All chats" className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-[10px] text-primary-600 hover:bg-primary-50">
+          <ArrowLeft className="w-6 h-6" aria-hidden="true" />
         </Link>
         <div className="flex-1 min-w-0">
-          <h2 className="text-[17px] leading-tight font-bold text-ink truncate">{group?.name || 'Group chat'}</h2>
+          <h2 className="text-base leading-tight font-semibold text-ink truncate">{group?.name || 'Group chat'}</h2>
           {group && <p className="text-sm text-ink-soft">{plural(group.members?.length ?? 0, 'member')}</p>}
         </div>
         <Button to={`/groups/${id}`} size="sm" variant="secondary">View group</Button>
@@ -263,7 +263,7 @@ const GroupChat = () => {
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={1}
-            className="flex-1 min-h-[44px] max-h-32 px-3 py-2.5 rounded-lg border border-line-strong text-[15px] leading-snug text-ink placeholder:text-ink-soft resize-none [field-sizing:content] focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
+            className="flex-1 min-h-[44px] max-h-32 px-3 py-2.5 rounded-[10px] border border-line text-sm leading-snug text-ink placeholder:text-ink-soft resize-none [field-sizing:content] focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
           />
           <Button onClick={handleSend} disabled={!inputText.trim() || isSending} icon={Send}>Send</Button>
         </div>

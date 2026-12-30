@@ -1,9 +1,9 @@
 // frontend/src/components/groups/JoinGroup.jsx
 
 import React, { useState } from 'react'
-import { ChevronLeft } from 'lucide-react'
+import art from '../../assets/images/art-invite.svg'
 import { api } from '../../services/api'
-import Button from '../ui/Button'
+import Button, { ActionButton } from '../ui/Button'
 import Input from '../ui/Input'
 import { Page, PageHeader, Section, Split, Facts } from '../ui/Page'
 import { Notice } from '../ui/States'
@@ -90,16 +90,17 @@ const JoinGroup = () => {
   // ── Enter the code ──────────────────────────────────────────────────────────
   if (step === 'enterCode') {
     return (
-      <Page>
+      <Page form>
         <PageHeader
           back={{ to: '/groups', label: 'Groups' }}
-          title="Join a group"
+          title="Join group"
           subtitle="Enter the 6-character code from the group’s admin."
         />
         <form
-          className="max-w-sm space-y-5"
+          className="mx-auto max-w-lg space-y-5"
           onSubmit={(e) => { e.preventDefault(); handleFindGroup() }}
         >
+          <img src={art} alt="" width="210" height="149" className="mx-auto" />
           <Input
             label="Invitation code"
             type="text"
@@ -116,11 +117,13 @@ const JoinGroup = () => {
             spellCheck={false}
             autoFocus
             disabled={isLoading}
-            className="!h-14 !text-2xl font-bold tracking-[0.3em] uppercase"
+            className="!h-16 !text-2xl font-semibold tracking-[0.3em] uppercase text-center"
           />
-          <Button type="submit" busy={isLoading} disabled={groupCode.length !== 6}>
-            {isLoading ? 'Finding group' : 'Find group'}
-          </Button>
+          <div className="pt-4">
+            <ActionButton type="submit" busy={isLoading} disabled={groupCode.length !== 6}>
+              {isLoading ? 'Finding group' : 'Find group'}
+            </ActionButton>
+          </div>
         </form>
       </Page>
     )
@@ -135,13 +138,13 @@ const JoinGroup = () => {
           title={`You’re in ${selectedGroup.name}`}
           subtitle="Here is what to expect next."
         />
-        <div className="max-w-lg">
+        <div className="mx-auto max-w-lg">
           <Facts rows={[
             ['Your contribution', `${naira(selectedGroup.contributionAmount)} ${frequencyText(selectedGroup.frequency)}`],
             ['First one due', selectedGroup.nextContribution && shortDate(selectedGroup.nextContribution)],
             ['When it’s your turn, you collect', naira(potSize(selectedGroup))],
           ]} />
-          <Button className="mt-6" to={`/groups/${selectedGroup._id}`}>View group</Button>
+          <Button block className="mt-6" to={`/groups/${selectedGroup._id}`}>View group</Button>
         </div>
       </Page>
     )
@@ -152,28 +155,20 @@ const JoinGroup = () => {
 
   return (
     <Page>
-      <button
-        type="button"
-        onClick={back}
-        disabled={isLoading}
-        className="inline-flex items-center gap-1 -ml-1 mb-3 text-sm font-semibold text-ink-soft hover:text-ink disabled:opacity-50"
-      >
-        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-        Use a different code
-      </button>
-      <PageHeader title={selectedGroup.name} subtitle={selectedGroup.description} />
+      <PageHeader back={{ label: 'the code', onClick: back, disabled: isLoading }} title={selectedGroup.name} subtitle={selectedGroup.description} />
 
       <Split
         main={
           <>
             <section>
-              <p className="text-[17px] text-ink max-w-lg">
+              <p className="text-base text-ink text-center">
                 You pay <strong>{naira(selectedGroup.contributionAmount)}</strong> {frequencyText(selectedGroup.frequency)}, and
                 collect <strong>{naira(potSize(selectedGroup))}</strong> when it’s your turn.
               </p>
               <div className="mt-5 space-y-4">
                 {error && <Notice>{error}</Notice>}
-                <Button onClick={handleJoinGroup} busy={isLoading}>{isLoading ? 'Joining' : 'Join group'}</Button>
+                <ActionButton compact onClick={handleJoinGroup} busy={isLoading}>{isLoading ? 'Joining' : 'Join group'}</ActionButton>
+                <p className="text-center text-[13px] text-ink-soft">Only join if you know the people in it.</p>
               </div>
             </section>
 
@@ -181,7 +176,7 @@ const JoinGroup = () => {
               <ul className="border-t border-line">
                 {selectedGroup.membersList.map((member, index) => (
                   <li key={index} className="flex items-baseline justify-between gap-4 py-3 border-b border-line">
-                    <span className="font-semibold text-ink min-w-0 break-words">
+                    <span className="font-medium text-ink min-w-0 break-words">
                       {member.name}
                       {member.role === 'Admin' && <span className="font-normal text-ink-soft"> (admin)</span>}
                     </span>

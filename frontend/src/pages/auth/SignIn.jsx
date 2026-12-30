@@ -1,31 +1,32 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, User, AlertCircle } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/common/Toast';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
 import OtpVerification from '../../components/auth/OtpVerification';
+import AuthFrame, { PasswordInput } from '../../components/auth/AuthFrame';
+import { ActionButton } from '../../components/ui/Button';
+import Input from '../../components/ui/Input';
+import { TextLink } from '../../components/ui/Page';
+import { parseContact } from '../../utils/rotation';
 
-/**
- * Sign In Screen
- * 
- * User login with phone number and password
- * Matches mobile signin experience with card design
- */
+const RETURNING = 'ajosave.returning';
+const seenBefore = () => { try { return localStorage.getItem(RETURNING) === '1'; } catch { return false; } };
+
+/** Sign in with a phone number or an email, then the emailed code. */
 const SignIn = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { login, completeOtpLogin } = useAuth();
   const toast = useToast();
 
-  const [formData, setFormData] = useState({
-    localPhone: '',
-    password: '',
-  });
-  const [showPassword, setShowPassword] = useState(false);
+  const [who, setWho] = useState('');
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [otpState, setOtpState] = useState(null);
+  const [returning] = useState(seenBefore);
+  const contact = parseContact(who);
 
   // Show success message if coming from password reset
   useEffect(() => {
@@ -34,247 +35,70 @@ const SignIn = () => {
     }
   }, [location.state, toast]);
 
-  const fullPhone = formData.localPhone ? `+234${formData.localPhone}` : '';
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    let processed = value;
-
-    if (name === 'localPhone') {
-      processed = value.replace(/\D/g, '').slice(0, 10);
-    }
-
-    setFormData(prev => ({ ...prev, [name]: processed }));
-    setErrors(prev => {
-      const newErrors = { ...prev };
-      delete newErrors[name];
-      return newErrors;
-    });
-  };
-
-  const validate = () => {
-    const newErrors = {};
-    if (!formData.localPhone.trim()) {
-      newErrors.localPhone = 'Phone number is required';
-    } else if (formData.localPhone.length < 10) {
-      newErrors.localPhone = 'Enter a valid 10-digit number';
-    }
-    if (!formData.password.trim()) {
-      newErrors.password = 'Password is required';
-    }
-    return newErrors;
+  const enter = (user) => {
+    try { localStorage.setItem(RETURNING, '1'); } catch { /* private window: the greeting just stays "Hello!" */ }
+    navigate(user?.role === 'admin' || user?.role === 'moderator' ? '/admin/dashboard' : '/dashboard', { replace: true });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    const validationErrors = validate();
-    if (Object.keys(validationErrors).length > 0) {
-      setErrors(validationErrors);
-      return;
-    }
+    setErrors({
+      who: contact ? undefined : 'Enter your phone number or email address',
+      password: password ? undefined : 'Enter your password',
+    });
+    if (!contact || !password) return;
 
     try {
       setIsLoading(true);
-      const result = await login({ 
-        phoneNumber: fullPhone, 
-        password: formData.password 
-      });
-
+      const result = await login({ ...contact, password });
       if (result?.requiresOtp) {
-        setOtpState({
-          userId: result.userId,
-          phoneNumber: result.phoneNumber,
-          email: result.email,
-        });
+        setOtpState({ userId: result.userId, phoneNumber: result.phoneNumber, email: result.email });
       } else {
-        // Redirect based on user role
-        if (result?.user?.role === 'admin' || result?.user?.role === 'moderator') {
-          navigate('/admin/dashboard', { replace: true });
-        } else {
-          navigate('/dashboard', { replace: true });
-        }
+        enter(result?.user);
       }
     } catch (error) {
-      toast.error(error.message || 'Invalid phone number or password');
-      setFormData(prev => ({ ...prev, password: '' }));
+      toast.error(error.message || 'That phone, email or password is not right.');
+      setPassword('');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleOtpSuccess = ({ user, token }) => {
-    completeOtpLogin(user, token);
-    // Redirect based on user role
-    if (user.role === 'admin' || user.role === 'moderator') {
-      navigate('/admin/dashboard', { replace: true });
-    } else {
-      navigate('/dashboard', { replace: true });
-    }
-  };
-
   if (otpState) {
     return (
-      <div className="min-h-screen bg-white home-page-scrollbar">
-        <div className="container mx-auto px-4 py-8 max-w-md">
-          <button
-            onClick={() => setOtpState(null)}
-            className="flex items-center text-deepBlue-600 hover:text-deepBlue-800 mb-6"
-          >
-            <ArrowLeft className="w-5 h-5 mr-1" />
-            <span>Back</span>
-          </button>
-          
-          <h2 className="text-2xl font-bold text-deepBlue-800 text-center mb-6">
-            Verify Your Identity
-          </h2>
-          
-          <OtpVerification
-            userId={otpState.userId}
-            phoneNumber={otpState.phoneNumber}
-            email={otpState.email}
-            onSuccess={handleOtpSuccess}
-            onBack={() => setOtpState(null)}
-          />
-        </div>
-      </div>
+      <AuthFrame title="Enter your code" subtitle={`We sent 6 digits to ${otpState.email?.replace(/(.{2})(.*)(@.*)/, '$1***$3') || 'your email'}.`} icon={Mail} onBack={() => setOtpState(null)}>
+        <OtpVerification
+          userId={otpState.userId} phoneNumber={otpState.phoneNumber} email={otpState.email} framed
+          onSuccess={({ user, token }) => { completeOtpLogin(user, token); enter(user); }}
+          onBack={() => setOtpState(null)}
+        />
+      </AuthFrame>
     );
   }
 
   return (
-    <div className="min-h-screen bg-white flex flex-col home-page-scrollbar">
-      {/* Top Section */}
-      <div className="bg-white px-6 pt-8 pb-16">
-        <button
-          onClick={() => navigate('/welcome')}
-          className="text-deepBlue-600 hover:text-deepBlue-800 mb-8"
-        >
-          <ArrowLeft className="w-6 h-6" />
-        </button>
-
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-deepBlue-600">Welcome Back</h1>
-        </div>
+    <AuthFrame
+      title={returning ? 'Welcome back' : 'Hello!'} subtitle={returning ? 'Sign in to see your groups and your turn.' : 'Welcome to AjoSave'}
+      onBack={() => navigate('/welcome')} onSubmit={handleSubmit}
+      footer={
+        <>
+          <ActionButton type="submit" busy={isLoading} ready={!!contact && !!password}>{isLoading ? 'Signing in' : 'Sign in'}</ActionButton>
+          <p className="mt-4 text-center text-ink-soft">New to AjoSave? <TextLink to="/auth/signup">Create an account</TextLink></p>
+        </>
+      }
+    >
+      <Input
+        label="Phone number or email" name="who" type="text" autoComplete="username" autoCapitalize="none" placeholder="Enter your phone number" value={who} error={errors.who} valid={!!contact}
+        onChange={(e) => { setWho(e.target.value); setErrors((p) => ({ ...p, who: undefined })); }} disabled={isLoading}
+      />
+      <div>
+        <PasswordInput
+          label="Password" name="password" autoComplete="current-password" placeholder="Enter password" value={password} error={errors.password}
+          onChange={(e) => { setPassword(e.target.value); setErrors((p) => ({ ...p, password: undefined })); }} disabled={isLoading}
+        />
+        <p className="mt-3 ml-3.5"><TextLink to="/auth/forgot-password">Forgot password?</TextLink></p>
       </div>
-
-      {/* Card Section with Avatar */}
-      <div className="flex-1 relative">
-        {/* Avatar - positioned to overlap */}
-        <div className="absolute left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-10">
-          <div className="w-24 h-24 rounded-full bg-deepBlue-600 flex items-center justify-center shadow-lg">
-            <User className="w-12 h-12 text-white" />
-          </div>
-        </div>
-
-        {/* Card */}
-        <div className="bg-blue-100 rounded-t-[50px] pt-16 px-6 pb-8 min-h-full">
-          <form onSubmit={handleSubmit} className="space-y-6 max-w-md mx-auto">
-            {/* Phone Number */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2 ml-3">
-                Phone Number
-              </label>
-              <div className={`flex items-center bg-white rounded-lg border ${
-                errors.localPhone ? 'border-red-500' : 'border-gray-200'
-              }`}>
-                <span className="px-3 py-3 bg-gray-50 border-r border-gray-200 text-sm font-medium text-gray-700 whitespace-nowrap rounded-l-lg">
-                  🇳🇬 +234
-                </span>
-                <input
-                  type="tel"
-                  name="localPhone"
-                  value={formData.localPhone}
-                  onChange={handleChange}
-                  placeholder="8012345678"
-                  className="flex-1 px-3 py-3 focus:outline-none bg-transparent rounded-r-lg"
-                  disabled={isLoading}
-                  maxLength={10}
-                />
-              </div>
-              {errors.localPhone && (
-                <p className="text-xs text-red-600 mt-1 flex items-center gap-1 ml-1">
-                  <AlertCircle className="w-3 h-3" />
-                  {errors.localPhone}
-                </p>
-              )}
-            </div>
-
-            {/* Password */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2 ml-3">
-                Password
-              </label>
-              <div className={`relative bg-white rounded-lg border ${
-                errors.password ? 'border-red-500' : 'border-gray-200'
-              }`}>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  name="password"
-                  value={formData.password}
-                  onChange={handleChange}
-                  placeholder="Enter Password"
-                  className="w-full px-4 py-3 focus:outline-none bg-transparent pr-12 rounded-lg"
-                  disabled={isLoading}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 hover:text-gray-800"
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="text-xs text-red-600 mt-1 flex items-center gap-1 ml-1">
-                  <AlertCircle className="w-3 h-3" />
-                  {errors.password}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => navigate('/auth/forgot-password')}
-              className="text-deepBlue-700 text-sm font-medium hover:underline ml-3"
-            >
-              Forgot Password?
-            </button>
-
-            {/* Submit Button */}
-            <div className="pt-4">
-              <button
-                type="submit"
-                disabled={isLoading}
-                className={`w-full bg-deepBlue-600 text-white font-semibold py-5 px-6 rounded-xl transition duration-200 flex items-center justify-between ${
-                  isLoading ? 'opacity-60 cursor-not-allowed' : 'hover:bg-deepBlue-700'
-                }`}
-              >
-                <span className="text-lg">
-                  {isLoading ? 'Signing in...' : 'Sign in'}
-                </span>
-                {isLoading ? (
-                  <LoadingSpinner size="sm" />
-                ) : (
-                  <span className="text-2xl">→</span>
-                )}
-              </button>
-
-              {/* Sign Up Link */}
-              <div className="text-center mt-4">
-                <span className="text-sm text-gray-600">Don't have an account? </span>
-                <button
-                  type="button"
-                  onClick={() => navigate('/auth/signup')}
-                  className="text-sm text-deepBlue-600 font-semibold hover:underline"
-                >
-                  Sign Up
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
+    </AuthFrame>
   );
 };
 

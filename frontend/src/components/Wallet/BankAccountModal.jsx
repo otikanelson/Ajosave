@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react'
 import { api } from '../../services/api'
-import Button from '../ui/Button'
+import Button, { ActionButton } from '../ui/Button'
 import Input, { Select } from '../ui/Input'
 import Modal from '../ui/Modal'
 import { Notice } from '../ui/States'
@@ -144,10 +144,10 @@ const BankAccountModal = ({ isOpen, onClose, onSuccess }) => {
       onSubmit={handleSubmit}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={loading}>Cancel</Button>
           {verified
-            ? <Button type="submit" busy={loading}>{loading ? 'Saving' : 'Save account'}</Button>
-            : <Button type="submit" busy={verifying} disabled={!ready}>{verifying ? 'Checking' : 'Check account'}</Button>}
+            ? <ActionButton compact type="submit" busy={loading}>{loading ? 'Saving' : 'Save account'}</ActionButton>
+            : <ActionButton compact type="submit" busy={verifying} disabled={!ready}>{verifying ? 'Checking' : 'Check account'}</ActionButton>}
+          <Button block variant="quiet" onClick={onClose} disabled={loading}>Cancel</Button>
         </>
       }
     >
@@ -166,7 +166,7 @@ const BankAccountModal = ({ isOpen, onClose, onSuccess }) => {
       {verified && (
         <div className="border-t border-line pt-4">
           <p className="text-sm text-ink-soft">Account name</p>
-          <p className="text-[17px] font-bold text-ink">{formData.accountName}</p>
+          <p className="text-base font-semibold text-ink">{formData.accountName}</p>
           <p className="mt-1 text-sm text-ink-soft">Is this right? Save it to finish.</p>
         </div>
       )}

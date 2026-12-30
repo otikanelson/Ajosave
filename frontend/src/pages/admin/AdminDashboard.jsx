@@ -79,7 +79,7 @@ export default function AdminDashboard() {
         <Tabs label="Period" tabs={RANGES} value={timeRange} onChange={setTimeRange} />
         {/* The API counts users and groups created in the chosen period, so the labels say so. */}
         <Stats
-          className={`border-t-0 transition-opacity ${loading ? 'opacity-50' : ''}`}
+          className={`mt-4 transition-opacity ${loading ? 'opacity-50' : ''}`}
           items={[
             ['New users', (stats?.totalUsers || 0).toLocaleString()],
             ['New active groups', (stats?.activeGroups || 0).toLocaleString()],

@@ -6,7 +6,9 @@ import groupService from '../services/groupServices'
 import Button from '../components/ui/Button'
 import { Page, PageHeader, Section } from '../components/ui/Page'
 import { PageSkeleton, ErrorState, EmptyState } from '../components/ui/States'
-import GroupRow from '../components/groups/GroupRow'
+import { SquarePen, UserPlus } from 'lucide-react'
+import { byUrgency } from '../utils/rotation'
+import { GroupList } from '../components/groups/GroupRow'
 
 const SECTIONS = [
   { title: 'Active', match: (g) => g.status === 'active' },
@@ -29,7 +31,7 @@ const Groups = () => {
       setLoading(true)
       setError(null)
       const response = await groupService.getUserGroups()
-      setGroups(response.data.groups || [])
+      setGroups((response.data.groups || []).sort(byUrgency(user)))
     } catch (err) {
       console.error('Failed to fetch groups:', err)
       setError(err.message || 'Check your connection and try again.')
@@ -47,8 +49,8 @@ const Groups = () => {
         title="Groups"
         actions={groups.length > 0 && (
           <>
-            <Button to="/groups/join" variant="secondary">Join a group</Button>
-            <Button to="/groups/create">Create a group</Button>
+            <Button to="/groups/create" icon={SquarePen}>Create group</Button>
+            <Button to="/groups/join" variant="secondary" icon={UserPlus}>Join group</Button>
           </>
         )}
       />
@@ -66,14 +68,12 @@ const Groups = () => {
           Create a group and invite people you trust, or enter the code an admin gave you.
         </EmptyState>
       ) : (
-        <div className="space-y-10">
+        <div className="space-y-8">
           {SECTIONS.map(({ title, match }) => {
             const matching = groups.filter(match)
             return matching.length > 0 && (
               <Section key={title} title={title}>
-                <ul className="border-t border-line">
-                  {matching.map((group) => <GroupRow key={group._id} group={group} user={user} />)}
-                </ul>
+                <GroupList groups={matching} user={user} columns="sm:grid-cols-2 xl:grid-cols-3" />
               </Section>
             )
           })}

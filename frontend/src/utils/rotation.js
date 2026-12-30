@@ -62,6 +62,34 @@ export const rotationMonths = (members, frequency) => {
   return frequency === 'Bi-Monthly' ? n * 2 : n
 }
 
+/** My turn first, then whichever contribution is due soonest, then groups still filling up */
+export const byUrgency = (user) => (a, b) => {
+  const rank = (g) => (g.status === 'active' ? (isMyTurn(g, user) ? 0 : 1) : g.status === 'pending' ? 2 : 3)
+  return rank(a) - rank(b) || new Date(a.nextContribution || 8.64e15) - new Date(b.nextContribution || 8.64e15)
+}
+
+/** The soonest payout across someone's active groups */
+export const nextPayout = (groups) =>
+  groups.filter((g) => g.status === 'active' && g.nextPayout).sort((a, b) => new Date(a.nextPayout) - new Date(b.nextPayout))[0]
+
+export const inviteText = (group) => `Join my savings group "${group.name}" on AjoSave! Use code: ${group.invitationCode}`
+
+/** 0801…, +234801… or an email address. Null when it is neither. */
+export const parseContact = (text) => {
+  const value = text.trim()
+  if (value.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) ? { email: value.toLowerCase() } : null
+  const digits = value.replace(/\D/g, '').replace(/^(234|0)/, '')
+  return /^[789][01]\d{8}$/.test(digits) ? { phoneNumber: `+234${digits}` } : null
+}
+
+/** Opens WhatsApp for a phone number, or an email, with the invitation already written */
+export const inviteLink = (to, group) => {
+  const text = encodeURIComponent(inviteText(group))
+  return to.email
+    ? `mailto:${to.email}?subject=${encodeURIComponent(`Join ${group.name} on AjoSave`)}&body=${text}`
+    : `https://wa.me/${to.phoneNumber.replace(/\D/g, '')}?text=${text}`
+}
+
 /** One line saying where the group is */
 export const groupStage = (group) => {
   if (group.status === 'completed') return 'Finished'

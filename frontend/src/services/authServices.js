@@ -173,8 +173,8 @@ const refreshToken = async () => {
  */
 const checkRegistrationStatus = async (email, phoneNumber) => {
   try {
-    const response = await api.post('/auth/check-registration', { email, phoneNumber });
-    return response;
+    const response = await api.post('/auth/check-registration-status', { email, phoneNumber });
+    return response.data || response;
   } catch (error) {
     console.error('❌ Check registration failed:', error.message);
     throw error;
@@ -191,7 +191,7 @@ const checkRegistrationStatus = async (email, phoneNumber) => {
 const sendOtpToEmail = async (email, phoneNumber) => {
   try {
     const response = await api.post('/auth/send-email-otp', { email, phoneNumber });
-    return response;
+    return response.data || response;
   } catch (error) {
     console.error('❌ Send OTP failed:', error.message);
     throw error;
@@ -223,7 +223,7 @@ const sendOtp = async (userId) => {
  */
 const verifyContactOtp = async (userId, otp) => {
   try {
-    const response = await api.post('/auth/verify-contact-otp', { userId, otp });
+    const response = await api.post('/auth/verify-email-otp', { userId, otp });
     return response;
   } catch (error) {
     console.error('❌ Verify OTP failed:', error.message);

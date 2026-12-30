@@ -4,7 +4,7 @@ import { shortDate } from '../../utils/format'
 import { memberIndex, turnDate } from '../../utils/rotation'
 
 /**
- * The rotation, drawn like the ruled thrift card an ajo collector ticks off:
+ * The rotation, drawn like the thrift card an ajo collector ticks off:
  * one box per member in turn order, ticked once that member has collected.
  */
 
@@ -31,10 +31,11 @@ export const RotationCard = ({ group, user, size = 'full' }) => {
   const mine = memberIndex(group, user)
   const compact = size === 'mini' || group.maxMembers > 24
   return (
+    <div className="rounded-[10px] border border-primary-200 overflow-hidden bg-white">
     <ol
       aria-label="Turn order"
-      style={compact ? undefined : { '--cols': columnsFor(group.maxMembers, 4), '--cols-sm': columnsFor(group.maxMembers, 7) }}
-      className={`grid pl-px pt-px ${compact
+      style={compact ? (group.maxMembers <= 24 ? { gridTemplateColumns: `repeat(${Math.min(7, group.maxMembers)}, minmax(0, 1fr))` } : undefined) : { '--cols': columnsFor(group.maxMembers, 4), '--cols-sm': columnsFor(group.maxMembers, 7) }}
+      className={`grid -mb-px -mr-px ${compact
         ? 'grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]'
         : 'grid-cols-[repeat(var(--cols),minmax(0,1fr))] sm:grid-cols-[repeat(var(--cols-sm),minmax(0,1fr))]'}`}
     >
@@ -64,15 +65,15 @@ export const RotationCard = ({ group, user, size = 'full' }) => {
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className={`text-[13px] font-semibold ${current ? 'text-white' : 'text-ink-soft'}`}>{i + 1}</span>
+              <span className={`text-[13px] font-medium ${current ? 'text-white' : 'text-ink-soft'}`}>{i + 1}</span>
               {done && <Check className="w-4 h-4 text-primary-600" strokeWidth={3} aria-label="Collected" />}
               {missed && <X className="w-4 h-4 text-bad" strokeWidth={3} aria-label="Missed" />}
             </div>
             {compact
-              ? isMe && <span className={`block text-[11px] font-bold leading-none ${current ? '' : 'text-primary-700'}`}>You</span>
+              ? isMe && <span className={`block text-[11px] font-semibold leading-none ${current ? '' : 'text-primary-700'}`}>You</span>
               : (
                 <div className="mt-auto min-w-0">
-                  <p className={`truncate text-[15px] leading-tight ${isMe ? 'font-bold' : 'font-semibold'} ${member ? '' : 'font-normal text-ink-soft'}`}>
+                  <p className={`truncate text-sm leading-tight ${isMe ? 'font-semibold' : 'font-medium'} ${member ? '' : 'font-normal text-ink-soft'}`}>
                     {name || 'Open'}
                   </p>
                   <p className={`truncate text-[13px] leading-snug min-h-[18px] ${current ? 'text-white' : missed ? 'text-bad' : 'text-ink-soft'}`}>{note}</p>
@@ -83,6 +84,7 @@ export const RotationCard = ({ group, user, size = 'full' }) => {
         )
       })}
     </ol>
+    </div>
   )
 }
 
@@ -91,20 +93,20 @@ export const RotationStrip = ({ group, user, className = '' }) => {
   const mine = memberIndex(group, user)
   const fine = group.maxMembers > 16
   return (
-    <div className={`flex h-4 w-full max-w-[176px] border border-primary-300 ${className}`} aria-hidden="true">
+    <span className={`flex h-2.5 w-full ${fine ? 'gap-px' : 'gap-1'} ${className}`} aria-hidden="true">
       {Array.from({ length: group.maxMembers }, (_, i) => {
         const state = seatState(group, i)
         return (
           <span
             key={i}
-            className={`relative flex-1 min-w-0 ${fine || i === 0 ? '' : 'border-l border-primary-300'} ${
-              state === 'current' ? 'bg-primary-600' : state === 'completed' ? 'bg-primary-200' : 'bg-white'
+            className={`relative flex-1 min-w-0 rounded overflow-hidden ${
+              state === 'current' ? 'bg-primary-600' : state === 'completed' ? 'bg-primary-300' : 'bg-[#DCE3EE]'
             }`}
           >
-            {i === mine && state !== 'current' && <span className="absolute inset-x-0 bottom-0 h-[4px] bg-primary-600" />}
+            {i === mine && state !== 'current' && <span className="absolute inset-x-0 bottom-0 h-1 bg-primary-600" />}
           </span>
         )
       })}
-    </div>
+    </span>
   )
 }

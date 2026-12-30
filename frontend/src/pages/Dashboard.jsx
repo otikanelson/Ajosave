@@ -2,18 +2,20 @@
 
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
+import { CreditCard, Landmark, Plus, ReceiptText, SquarePen, UserPlus } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import groupService from '../services/groupServices'
 import walletService from '../services/walletServices'
-import Button, { IconButton } from '../components/ui/Button'
-import { Page, PageHeader, Section, TextLink, Facts } from '../components/ui/Page'
+import Button from '../components/ui/Button'
+import Tiles from '../components/ui/Tiles'
+import { Page, Section, TextLink } from '../components/ui/Page'
 import { PageSkeleton, ErrorState, EmptyState } from '../components/ui/States'
 import { RotationCard } from '../components/groups/Rotation'
-import GroupRow from '../components/groups/GroupRow'
+import { GroupList } from '../components/groups/GroupRow'
+import BalanceCard from '../components/Wallet/BalanceCard'
 import TransactionList from '../components/Wallet/TransactionList'
-import { naira, dueText, frequencyText } from '../utils/format'
-import { isMyTurn, potSize, groupStage, myStanding } from '../utils/rotation'
+import { naira, dueText, frequencyText, longDate } from '../utils/format'
+import { byUrgency, isMyTurn, potSize, groupStage, myStanding, nextPayout } from '../utils/rotation'
 
 const getGreeting = () => {
   const h = new Date().getHours()
@@ -29,16 +31,16 @@ const FeaturedGroup = ({ group, user }) => {
   const stillToCome = Math.max(0, pot - (group.totalPool || 0))
 
   return (
-    <section className="border border-primary-600 rounded-xl overflow-hidden" aria-label={group.name}>
-      <div className="bg-primary-600 text-white px-5 h-12 flex items-center justify-between gap-4">
-        <Link to={`/groups/${group._id}`} className="font-bold text-[17px] truncate hover:underline underline-offset-4 focus-visible:outline-white">{group.name}</Link>
-        <span className="font-semibold whitespace-nowrap">{groupStage(group)}</span>
+    <section className="border border-primary-200 rounded-[14px] overflow-hidden" aria-label={group.name}>
+      <div className="bg-primary-600 text-white px-5 h-[50px] flex items-center justify-between gap-4">
+        <Link to={`/groups/${group._id}`} className="font-semibold text-base truncate hover:underline underline-offset-4 focus-visible:outline-white">{group.name}</Link>
+        <span className="font-medium whitespace-nowrap">{groupStage(group)}</span>
       </div>
 
       <div className="p-5">
         {myTurn ? (
           <>
-            <h2 className="text-[26px] leading-tight font-bold text-ink">It’s your turn to collect {naira(pot)}</h2>
+            <h2 className="text-[22px] leading-[31px] font-semibold text-ink">It’s your turn to collect {naira(pot)}</h2>
             <p className="mt-1.5 text-ink-soft">
               {stillToCome === 0
                 ? 'Everyone has paid in. You can collect now.'
@@ -47,7 +49,7 @@ const FeaturedGroup = ({ group, user }) => {
           </>
         ) : (
           <>
-            <h2 className="text-[26px] leading-tight font-bold text-ink">
+            <h2 className="text-[22px] leading-[31px] font-semibold text-ink">
               {group.nextContribution
                 ? `${naira(group.contributionAmount)} is due ${dueText(group.nextContribution)}`
                 : `${naira(group.contributionAmount)} ${frequencyText(group.frequency)}`}
@@ -72,10 +74,18 @@ const FeaturedGroup = ({ group, user }) => {
   )
 }
 
+const ACTIONS = [
+  { icon: SquarePen, label: 'Create group', to: '/groups/create' },
+  { icon: UserPlus, label: 'Join group', to: '/groups/join' },
+  { icon: CreditCard, label: 'Make payment', to: '/payment' },
+  { icon: ReceiptText, label: 'View transactions', to: '/wallet?open=transactions' },
+  { icon: Plus, label: 'Add money', to: '/wallet?open=add' },
+  { icon: Landmark, label: 'Withdraw money', to: '/wallet?open=withdraw' },
+]
+
 const Dashboard = () => {
   const { user, isAuthenticated, loading: authLoading } = useAuth()
   const navigate = useNavigate()
-  const [showBalance, setShowBalance] = useState(true)
   const [wallet, setWallet] = useState(null)
   const [groups, setGroups] = useState([])
   const [recentTransactions, setRecentTransactions] = useState([])
@@ -105,99 +115,55 @@ const Dashboard = () => {
   }
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) navigate('/auth')
+    if (!authLoading && !isAuthenticated) navigate('/auth/signin')
   }, [isAuthenticated, authLoading, navigate])
 
   if (authLoading || loading) return <PageSkeleton label="Loading your dashboard" />
   if (error) return <ErrorState title="Your dashboard didn’t load" message={error} onRetry={fetchDashboardData} />
   if (!user) return null
 
-  // My turn first, then whichever contribution is due soonest
-  const activeGroups = groups
-    .filter((g) => g.status === 'active')
-    .sort((a, b) =>
-      isMyTurn(b, user) - isMyTurn(a, user) ||
-      new Date(a.nextContribution || 8.64e15) - new Date(b.nextContribution || 8.64e15))
-  const featured = activeGroups[0]
-  const pendingGroups = groups.filter((g) => g.status === 'pending')
-  const otherGroups = [...activeGroups.slice(1), ...pendingGroups, ...groups.filter((g) => !['active', 'pending'].includes(g.status))].slice(0, 4)
-
-  const money = (value) => (showBalance ? naira(value) : '₦••••••')
-
-  const groupList = (
-    <Section title={featured ? 'Your other groups' : 'Your groups'} action={<TextLink to="/groups">See all</TextLink>}>
-      <ul className="border-t border-line">
-        {otherGroups.map((group) => <GroupRow key={group._id} group={group} user={user} />)}
-      </ul>
-    </Section>
-  )
+  const sorted = [...groups].sort(byUrgency(user))
+  const featured = sorted[0]?.status === 'active' ? sorted[0] : undefined
+  const otherGroups = sorted.filter((g) => g !== featured).slice(0, 3)
+  const payout = nextPayout(groups)
 
   return (
     <Page>
-      <PageHeader
-        title={`${getGreeting()}, ${user.firstName}`}
-        actions={groups.length > 0 && (
-          <>
-            <Button to="/groups/join" variant="secondary">Join a group</Button>
-            <Button to="/groups/create" variant="secondary">Create a group</Button>
-          </>
-        )}
-      />
+      <h1 className="mb-3 md:mb-5 text-base md:text-2xl font-semibold text-ink">{getGreeting()}, {user.firstName}</h1>
 
-      {/* On phones: what needs doing, then money, then the rest. On desktop the same four sit two by two. */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-x-14 gap-y-10 items-start">
-        {featured && <FeaturedGroup group={featured} user={user} />}
+      {/* The balance and the quick actions come first, side by side on desktop and stacked on phones, as in the app. */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-5">
+        <BalanceCard wallet={wallet} note={payout && { text: `Next payout: ${longDate(payout.nextPayout)}`, to: `/groups/${payout._id}` }} />
+        <Tiles items={ACTIONS} />
+      </div>
 
-        {groups.length === 0 && (
-          <EmptyState
-            title="Start with a savings group"
-            actions={
-              <>
-                <Button to="/groups/create">Create a group</Button>
-                <Button to="/groups/join" variant="secondary">Join with a code</Button>
-              </>
-            }
-          >
-            Members pay in the same amount each round, and one person collects the full pot. Create your own group, or join one with a code from its admin.
-          </EmptyState>
-        )}
+      <div className="mt-8 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-x-10 gap-y-8 items-start">
+        <div className="min-w-0">
+          {featured && <FeaturedGroup group={featured} user={user} />}
+          {groups.length === 0 && (
+            <EmptyState title="Start with a savings group" actions={<Button to="/groups/join">Join with a code</Button>}>
+              Members pay in the same amount each round, and one person collects the full pot. Create your own group, or join one with a code from its admin.
+            </EmptyState>
+          )}
+          {!featured && otherGroups.length > 0 && <OtherGroups title="Your groups" groups={otherGroups} user={user} />}
+        </div>
 
-        {groups.length > 0 && !featured && groupList}
-
-        <Section
-          title="Wallet"
-          className="lg:col-start-2"
-          action={
-            <IconButton
-              icon={showBalance ? EyeOff : Eye}
-              label={showBalance ? 'Hide amounts' : 'Show amounts'}
-              onClick={() => setShowBalance(!showBalance)}
-              className="-mr-2.5"
-            />
-          }
-        >
-          <p className="text-ink-soft">Available to use</p>
-          <p className="text-[30px] leading-tight font-bold text-ink">{money(wallet?.availableBalance)}</p>
-          <Facts className="mt-4" rows={[
-            ['Locked', money(wallet?.lockedBalance)],
-            ['Total balance', money(wallet?.totalBalance)],
-          ]} />
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <Button to="/wallet?open=add" size="sm" variant="secondary">Add money</Button>
-            <Button to="/wallet?open=withdraw" size="sm" variant="secondary">Withdraw</Button>
-          </div>
-        </Section>
-
-        {featured && otherGroups.length > 0 && groupList}
-
-        <Section title="Recent activity" className="lg:col-start-2" action={recentTransactions.length > 0 && <TextLink to="/wallet">See all</TextLink>}>
+        <Section title="Transactions" className="lg:row-span-2" action={recentTransactions.length > 0 && <TextLink to="/wallet?open=transactions">View all</TextLink>}>
           {recentTransactions.length === 0
-            ? <p className="py-3 border-t border-line text-ink-soft">Payments and payouts will show here.</p>
+            ? <p className="py-2 text-ink-soft">Payments and payouts will show here.</p>
             : <TransactionList transactions={recentTransactions} />}
         </Section>
+
+        {featured && otherGroups.length > 0 && <OtherGroups title="Your other groups" groups={otherGroups} user={user} />}
       </div>
     </Page>
   )
 }
+
+const OtherGroups = ({ title, groups, user }) => (
+  <Section title={title} action={<TextLink to="/groups">View all</TextLink>}>
+    <GroupList groups={groups} user={user} columns="" />
+  </Section>
+)
 
 export default Dashboard

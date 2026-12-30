@@ -2,17 +2,19 @@
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Download, Lock } from 'lucide-react'
+import { Download, Landmark, Lock, Plus } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/common/Toast'
 import walletService from '../services/walletServices'
 import { api } from '../services/api'
 import BankAccountModal from '../components/Wallet/BankAccountModal'
 import TransactionList from '../components/Wallet/TransactionList'
-import Button from '../components/ui/Button'
+import BalanceCard from '../components/Wallet/BalanceCard'
+import Button, { ActionButton } from '../components/ui/Button'
 import Input, { Select, RadioList } from '../components/ui/Input'
 import Modal from '../components/ui/Modal'
 import Tabs from '../components/ui/Tabs'
+import Tiles from '../components/ui/Tiles'
 import { Page, PageHeader, Section, Split, Stats, TextLink } from '../components/ui/Page'
 import { PageSkeleton, ErrorState, EmptyState, Notice } from '../components/ui/States'
 import { naira, shortDate } from '../utils/format'
@@ -48,6 +50,7 @@ export default function Wallet() {
   const [showFundModal, setShowFundModal] = useState(false)
   const [showLockModal, setShowLockModal] = useState(false)
   const [showAddBankModal, setShowAddBankModal] = useState(false)
+  const [scrollToHistory, setScrollToHistory] = useState(false)
 
   // ── Form state ──────────────────────────────────────────────────────────────
   const [withdrawForm, setWithdrawForm] = useState({ bankAccountId: '', amount: '' })
@@ -103,8 +106,16 @@ export default function Wallet() {
     if (!target) return
     if (target === 'add') setShowFundModal(true)
     if (target === 'withdraw') setShowWithdrawModal(true)
+    if (target === 'transactions') setScrollToHistory(true)
     setSearchParams({}, { replace: true })
   }, [searchParams, setSearchParams])
+
+  // …and /wallet?open=transactions goes to the list, once there is one to go to
+  useEffect(() => {
+    if (!scrollToHistory || loading) return
+    document.getElementById('transactions')?.scrollIntoView({ block: 'start' })
+    setScrollToHistory(false)
+  }, [scrollToHistory, loading])
 
   // ── Filtered transactions ───────────────────────────────────────────────────
   const filteredTx = transactions.filter(
@@ -255,15 +266,20 @@ export default function Wallet() {
       <Split
         main={
           <>
-            <section aria-label="Balance">
-              <p className="text-ink-soft">Available to use</p>
-              <p className="text-[40px] leading-tight font-bold text-ink">{naira(available)}</p>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <Button onClick={() => setShowFundModal(true)} busy={funding}>{funding ? 'Waiting for payment' : 'Add money'}</Button>
-                <Button variant="secondary" onClick={() => setShowWithdrawModal(true)}>Withdraw</Button>
-                <Button variant="secondary" onClick={() => setShowLockModal(true)}>Lock money</Button>
+            <section aria-label="Your money">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <BalanceCard wallet={walletData} />
+                <Tiles
+                  className="[&>*]:h-full"
+                  items={[
+                    { icon: Plus, label: 'Add money', onClick: () => setShowFundModal(true), disabled: funding },
+                    { icon: Landmark, label: 'Withdraw money', onClick: () => setShowWithdrawModal(true) },
+                    { icon: Lock, label: 'Lock money', onClick: () => setShowLockModal(true) },
+                  ]}
+                />
               </div>
-              <Stats className="mt-7" items={[
+              {funding && <p className="mt-3 text-ink-soft" role="status">Waiting for your payment</p>}
+              <Stats className="mt-5" items={[
                 ['Total balance', naira(walletData?.totalBalance)],
                 ['Locked', naira(walletData?.lockedBalance)],
                 ['Contributed so far', naira(walletData?.totalContributions)],
@@ -271,6 +287,7 @@ export default function Wallet() {
               ]} />
             </section>
 
+            <div id="transactions" className="scroll-mt-16 md:scroll-mt-6">
             <Section
               title="Transactions"
               action={transactions.length > 0 && <Button size="sm" variant="quiet" icon={Download} onClick={handleExport} className="-mr-3">Export CSV</Button>}
@@ -284,10 +301,11 @@ export default function Wallet() {
                   <Tabs label="Filter transactions" tabs={FILTERS} value={activeFilter} onChange={setActiveFilter} />
                   {filteredTx.length === 0
                     ? <p className="py-5 text-ink-soft">No {FILTERS.find((f) => f.id === activeFilter).label.toLowerCase()} yet.</p>
-                    : <TransactionList transactions={filteredTx} byMonth />}
+                    : <div className="mt-3"><TransactionList transactions={filteredTx} /></div>}
                 </>
               )}
             </Section>
+            </div>
           </>
         }
         side={
@@ -299,10 +317,10 @@ export default function Wallet() {
                 <ul className="border-t border-line">
                   {bankAccounts.map((acc) => (
                     <li key={acc._id} className="py-3 border-b border-line">
-                      <p className="font-semibold text-ink">{acc.bankName}</p>
+                      <p className="font-medium text-ink">{acc.bankName}</p>
                       <p className="text-sm text-ink-soft">{acc.accountName}, ending {acc.accountNumber.slice(-4)}</p>
                       {acc.isPrimary
-                        ? <p className="mt-0.5 text-sm font-semibold text-ink">Primary account</p>
+                        ? <p className="mt-0.5 text-sm font-medium text-ink">Primary account</p>
                         : <TextLink className="mt-0.5" onClick={() => handleSetPrimary(acc._id)}>Make primary</TextLink>}
                     </li>
                   ))}
@@ -318,7 +336,7 @@ export default function Wallet() {
                   {locks.map((lock) => (
                     <li key={lock._id} className="py-3 border-b border-line flex items-baseline justify-between gap-4">
                       <div className="min-w-0">
-                        <p className="font-semibold text-ink break-words">{lock.label || 'Locked money'}</p>
+                        <p className="font-medium text-ink break-words">{lock.label || 'Locked money'}</p>
                         {lock.releaseType === 'date'
                           ? <p className="text-sm text-ink-soft">Unlocks {shortDate(lock.releaseDate)}</p>
                           : (
@@ -326,13 +344,13 @@ export default function Wallet() {
                               type="button"
                               onClick={() => handleUnlock(lock._id)}
                               disabled={unlockingId === lock._id}
-                              className="text-sm font-semibold text-primary-600 hover:underline underline-offset-4 disabled:opacity-50"
+                              className="text-sm font-medium text-primary-600 hover:underline underline-offset-4 disabled:opacity-50"
                             >
                               {unlockingId === lock._id ? 'Unlocking…' : 'Unlock now'}
                             </button>
                           )}
                       </div>
-                      <p className="font-bold text-ink whitespace-nowrap">{naira(lock.amount)}</p>
+                      <p className="font-semibold text-ink whitespace-nowrap">{naira(lock.amount)}</p>
                     </li>
                   ))}
                 </ul>
@@ -345,7 +363,7 @@ export default function Wallet() {
             >
               <p className="py-3 border-t border-line text-ink-soft">
                 {walletData?.autoWithdrawal?.enabled
-                  ? <><span className="font-semibold text-good">On.</span> {walletData.autoWithdrawal.percentage}% of each payout goes to your bank.</>
+                  ? <><span className="font-medium text-good">On.</span> {walletData.autoWithdrawal.percentage}% of each payout goes to your bank.</>
                   : 'Off. Turn it on to send payouts straight to your bank.'}
               </p>
             </Section>
@@ -368,11 +386,11 @@ export default function Wallet() {
         onSubmit={bankAccounts.length > 0 ? handleWithdraw : undefined}
         footer={bankAccounts.length > 0 ? (
           <>
-            <Button variant="secondary" onClick={() => setShowWithdrawModal(false)}>Cancel</Button>
-            <Button type="submit" busy={withdrawing}>{withdrawing ? 'Withdrawing' : 'Withdraw'}</Button>
+            <ActionButton compact type="submit" busy={withdrawing} ready={Number(withdrawForm.amount) > 0 && !!withdrawForm.bankAccountId}>{withdrawing ? 'Withdrawing' : 'Withdraw'}</ActionButton>
+            <Button block variant="quiet" onClick={() => setShowWithdrawModal(false)}>Cancel</Button>
           </>
         ) : (
-          <Button onClick={() => { setShowWithdrawModal(false); setShowAddBankModal(true) }}>Add bank account</Button>
+          <ActionButton compact onClick={() => { setShowWithdrawModal(false); setShowAddBankModal(true) }}>Add bank account</ActionButton>
         )}
       >
         {bankAccounts.length === 0 ? (
@@ -408,8 +426,8 @@ export default function Wallet() {
         onSubmit={handleFundWallet}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowFundModal(false)}>Cancel</Button>
-            <Button type="submit" disabled={!fundAmount || parseFloat(fundAmount) < 100}>Continue to payment</Button>
+            <ActionButton compact type="submit" disabled={!fundAmount || parseFloat(fundAmount) < 100}>Continue to payment</ActionButton>
+            <Button block variant="quiet" onClick={() => setShowFundModal(false)}>Cancel</Button>
           </>
         }
       >
@@ -435,13 +453,13 @@ export default function Wallet() {
         onSubmit={handleSaveAutoWithdrawal}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowAutoWithdrawalModal(false)}>Cancel</Button>
-            <Button type="submit" busy={savingAutoWithdrawal}>{savingAutoWithdrawal ? 'Saving' : 'Save changes'}</Button>
+            <ActionButton compact type="submit" busy={savingAutoWithdrawal}>{savingAutoWithdrawal ? 'Saving' : 'Save changes'}</ActionButton>
+            <Button block variant="quiet" onClick={() => setShowAutoWithdrawalModal(false)}>Cancel</Button>
           </>
         }
       >
         {autoWithdrawalError && <Notice>{autoWithdrawalError}</Notice>}
-        <label className="flex items-center gap-3 cursor-pointer font-semibold text-ink">
+        <label className="flex items-center gap-3 cursor-pointer font-medium text-ink">
           <input
             type="checkbox" checked={autoWithdrawalSettings.enabled}
             onChange={(e) => setAutoWithdrawalSettings((p) => ({ ...p, enabled: e.target.checked }))}
@@ -458,7 +476,7 @@ export default function Wallet() {
           {bankAccounts.map((acc) => <option key={acc._id} value={acc._id}>{bankOption(acc)}</option>)}
         </Select>
         <div>
-          <label htmlFor="auto-share" className="flex justify-between text-sm font-semibold text-ink mb-1.5">
+          <label htmlFor="auto-share" className="flex justify-between text-sm font-medium text-ink mb-1.5">
             Share of each payout <span>{autoWithdrawalSettings.percentage}%</span>
           </label>
           <input
@@ -484,8 +502,8 @@ export default function Wallet() {
         onSubmit={handleCreateLock}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowLockModal(false)}>Cancel</Button>
-            <Button type="submit" busy={locking} icon={Lock}>{locking ? 'Locking' : 'Lock money'}</Button>
+            <ActionButton compact type="submit" busy={locking} ready={Number(lockForm.amount) > 0}>{locking ? 'Locking' : 'Lock money'}</ActionButton>
+            <Button block variant="quiet" onClick={() => setShowLockModal(false)}>Cancel</Button>
           </>
         }
       >

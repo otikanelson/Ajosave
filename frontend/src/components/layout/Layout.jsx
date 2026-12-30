@@ -27,7 +27,7 @@ const Layout = ({ children }) => {
   const handleLogout = async () => {
     try {
       await logout();
-      navigate('/auth');
+      navigate('/auth/signin');
     } catch (e) {
       console.error('Logout error:', e);
     }

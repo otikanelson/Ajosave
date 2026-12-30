@@ -5,11 +5,11 @@ import Button from './Button'
 /** Ruled table. columns: [{ key, label, className, render(row) }] */
 const Table = ({ columns, rows, rowKey = (row) => row._id, label, busy }) => (
   <div className={`overflow-x-auto transition-opacity ${busy ? 'opacity-50' : ''}`}>
-    <table className="w-full text-left text-[15px]" aria-label={label} aria-busy={busy}>
+    <table className="w-full text-left text-sm" aria-label={label} aria-busy={busy}>
       <thead>
         <tr className="border-b border-line-strong">
           {columns.map((column) => (
-            <th key={column.key} scope="col" className={`py-2.5 pr-6 last:pr-0 text-sm font-semibold text-ink-soft whitespace-nowrap ${column.className || ''}`}>
+            <th key={column.key} scope="col" className={`py-2.5 pr-6 last:pr-0 text-sm font-medium text-ink-soft whitespace-nowrap ${column.className || ''}`}>
               {column.label}
             </th>
           ))}
@@ -37,7 +37,7 @@ export const SearchBox = ({ value, onChange, label }) => (
       placeholder={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full h-11 pl-9 pr-3 rounded-lg border border-line-strong bg-white text-[15px] text-ink placeholder:text-ink-soft focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
+      className="w-full h-11 pl-9 pr-3 rounded-[10px] border border-line bg-white text-sm text-ink placeholder:text-ink-soft focus:outline-none focus:border-primary-600 focus:ring-1 focus:ring-primary-600"
     />
   </div>
 )

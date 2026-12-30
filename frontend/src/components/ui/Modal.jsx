@@ -55,11 +55,11 @@ const Modal = ({ open, title, description, onClose, children, footer, onSubmit }
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="bg-white w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-xl focus:outline-none"
+        className="bg-wash w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-[14px] focus:outline-none"
       >
         <div className="flex items-start justify-between gap-4 pl-5 pr-3 pt-4 pb-2">
           <div className="pt-1.5">
-            <h2 id={titleId} className="text-lg font-bold text-ink leading-tight">{title}</h2>
+            <h2 id={titleId} className="text-xl font-semibold text-primary-600 leading-tight">{title}</h2>
             {description && <p className="mt-1 text-sm text-ink-soft">{description}</p>}
           </div>
           <IconButton icon={X} label="Close" onClick={onClose} />
@@ -69,7 +69,7 @@ const Modal = ({ open, title, description, onClose, children, footer, onSubmit }
           onSubmit={onSubmit ? (e) => { e.preventDefault(); onSubmit(e) } : undefined}
         >
           <div data-modal-body className="px-5 py-3 space-y-5 overflow-y-auto">{children}</div>
-          {footer && <div className="px-5 pt-3 pb-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">{footer}</div>}
+          {footer && <div className="px-5 pt-3 pb-5 flex flex-col gap-1">{footer}</div>}
         </Body>
       </div>
     </div>

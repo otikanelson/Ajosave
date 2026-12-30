@@ -16,14 +16,14 @@ const columns = [
     label: 'Group',
     render: (group) => (
       <>
-        <Link to={`/admin/groups/${group._id}`} className="font-semibold text-ink hover:text-primary-700 hover:underline underline-offset-4">{group.name}</Link>
+        <Link to={`/admin/groups/${group._id}`} className="font-medium text-ink hover:text-primary-700 hover:underline underline-offset-4">{group.name}</Link>
         <p className="text-sm text-ink-soft">{groupStage(group)}</p>
       </>
     ),
   },
   { key: 'rotation', label: 'Rotation', className: 'hidden lg:table-cell w-44', render: (group) => <RotationStrip group={group} className="relative top-1" /> },
   { key: 'members', label: 'Members', className: 'hidden sm:table-cell text-right', render: (group) => `${group.memberCount || group.members?.length || 0} of ${group.maxMembers}` },
-  { key: 'pool', label: 'In the pool', className: 'text-right max-md:pr-0', render: (group) => <span className="font-semibold">{naira(group.totalPool)}</span> },
+  { key: 'pool', label: 'In the pool', className: 'text-right max-md:pr-0', render: (group) => <span className="font-medium">{naira(group.totalPool)}</span> },
   { key: 'payout', label: 'Next payout', className: 'hidden md:table-cell text-right whitespace-nowrap', render: (group) => (group.status === 'active' && group.nextPayout ? shortDate(group.nextPayout) : 'None') },
 ]
 

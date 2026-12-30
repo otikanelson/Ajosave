@@ -8,23 +8,25 @@ export default {
     extend: {
       fontFamily: {
         sans: ['Nunito', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // Signed-in pages and sign-in, same as the mobile app. Has a naira sign added.
+        brand: ['Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       colors: {
-        // AjoSave brand — Royal Blue (matches mobile app colors.ts Primary)
-        // Primary.main: #3d71d9  Primary.light: #7BA5F3  Primary.dark: #2760d3
+        // The product design's blue. The mobile app uses the same values
+        // (constants/theme.ts), so change both together.
         primary: {
-          50:  '#EBF2FF', // Primary.background
-          100: '#D6E5FF',
-          200: '#ADC9FF',
-          300: '#7BA5F3', // Primary.light
-          400: '#5888EC',
-          500: '#3d71d9', // Primary.main  ← brand blue
-          600: '#2760d3', // Primary.dark
-          700: '#1f4fad',
-          800: '#163a82',
-          900: '#0e2657',
+          50:  '#F0F5FF',
+          100: '#E0F0FF', // the pale ring on the welcome screen
+          200: '#BCD1FF',
+          300: '#8FB0FF',
+          400: '#5B8CFF', // the two circles on the main button
+          500: '#4479FF',
+          600: '#2D69FF', // the brand blue
+          700: '#1F55DB',
+          800: '#1A45B0',
+          900: '#132F78',
         },
-        // Alias kept for backward-compat — same scale as primary
+        // The public pages (home, about, contact…) still use the earlier blue
         deepBlue: {
           50:  '#EBF2FF',
           100: '#D6E5FF',
@@ -37,14 +39,16 @@ export default {
           800: '#163a82',
           900: '#0e2657',
         },
-        // Dashboard neutrals and signals. Blue is for actions and "you";
-        // text, lines and surfaces stay neutral so the numbers stand out.
-        ink:  { DEFAULT: '#1B2536', soft: '#56617A' },
-        line: { DEFAULT: '#E2E6EC', strong: '#C5CDD9' },
-        wash: '#F6F7F9',
-        good: '#0B7A4B', // money in, finished
-        due:  '#9A5200', // due soon, waiting
-        bad:  '#BE3A2B', // failed, missed, errors
+        // Neutrals and signals. Blue is for actions and "you".
+        // Green is money in, red is money out.
+        ink:   { DEFAULT: '#17191C', soft: '#5F6673' },
+        line:  { DEFAULT: '#E1E6EE', strong: '#CBD3DF' },
+        wash:  '#F6F8FB',  // tiles, tabs, the page behind a form
+        panel: '#EFF2F7',  // the rounded panel on the sign-in screens
+        aqua:  '#AAF7FF',  // the kobo on the balance card
+        good:  { DEFAULT: '#1B7F54', fill: '#4AA97D' },
+        due:   '#9A5200',
+        bad:   '#D92D20',
       },
       keyframes: {
         'slide-in': {

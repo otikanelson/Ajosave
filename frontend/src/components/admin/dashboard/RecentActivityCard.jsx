@@ -24,7 +24,7 @@ export default function RecentActivityCard({ activities }) {
       {activities.map((activity, index) => (
         <li key={activity._id || index} className="flex items-baseline justify-between gap-6 py-3 border-b border-line">
           <div className="min-w-0">
-            <p className="font-semibold text-ink break-words">{readable(activity) || actionLabel(activity.type)}</p>
+            <p className="font-medium text-ink break-words">{readable(activity) || actionLabel(activity.type)}</p>
             <p className="text-sm text-ink-soft">
               {readable(activity) && `${actionLabel(activity.type)} by `}
               {!readable(activity) && 'By '}

@@ -1,9 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, MailOpen } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { useToast } from '../../components/common/Toast';
 import { AuthService } from '../../services/authServices';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import AuthFrame, { CodeBoxes } from '../../components/auth/AuthFrame';
+import { ActionButton } from '../../components/ui/Button';
+import { TextLink } from '../../components/ui/Page';
+import { Notice } from '../../components/ui/States';
 
 /**
  * Verify Contact Screen - Step 2 of 3
@@ -139,125 +142,19 @@ const VerifyContact = () => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  if (isSending) {
-    return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="text-center">
-          <LoadingSpinner size="lg" />
-          <p className="mt-4 text-gray-600">Sending verification code...</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-screen bg-white flex flex-col">
-      {/* Top Section */}
-      <div className="bg-white px-6 pt-8 pb-12">
-        <button
-          onClick={() => navigate('/auth/signup')}
-          className="text-deepBlue-600 hover:text-deepBlue-800 mb-8"
-        >
-          <ArrowLeft className="w-6 h-6" />
-        </button>
-
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-deepBlue-600 mb-2">Verify Email</h1>
-          <p className="text-sm font-semibold text-deepBlue-400 mb-1">
-            Step 2 of 3: Email Verification
-          </p>
-          <p className="text-xs text-gray-500">
-            Code sent to {maskedEmail}
-          </p>
-        </div>
-      </div>
-
-      {/* Card Section with Avatar */}
-      <div className="flex-1 relative">
-        {/* Avatar - positioned to overlap */}
-        <div className="absolute left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-10">
-          <div className="w-24 h-24 rounded-full bg-deepBlue-600 flex items-center justify-center shadow-lg">
-            <MailOpen className="w-12 h-12 text-white" />
-          </div>
-        </div>
-
-        {/* Card */}
-        <div className="bg-blue-100 rounded-t-[50px] pt-16 px-6 pb-8 min-h-full flex flex-col">
-          <div className="flex-1 space-y-6 max-w-md mx-auto w-full">
-            <div className="text-center">
-              <h3 className="text-lg font-semibold text-gray-700 mb-6">Enter Code</h3>
-
-              {/* OTP Input */}
-              <div className="flex justify-center gap-3 mb-6">
-                {otp.map((digit, index) => (
-                  <input
-                    key={index}
-                    ref={el => inputRefs.current[index] = el}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={digit}
-                    onChange={(e) => handleOtpChange(e.target.value, index)}
-                    onKeyDown={(e) => handleKeyDown(e, index)}
-                    className={`w-12 h-14 text-center text-2xl font-bold bg-white rounded-xl border-2 ${
-                      digit ? 'border-deepBlue-600' : 'border-gray-200'
-                    } focus:outline-none focus:ring-2 focus:ring-deepBlue-500 shadow-sm`}
-                    disabled={isLoading}
-                    autoFocus={index === 0}
-                  />
-                ))}
-              </div>
-
-              {/* Resend Section */}
-              <div className="mb-6">
-                {!canResend ? (
-                  <p className="text-sm text-gray-600">
-                    Resend code in {formatTime(timer)}
-                  </p>
-                ) : isResending ? (
-                  <div className="flex items-center justify-center gap-2">
-                    <LoadingSpinner size="sm" />
-                    <span className="text-sm text-gray-600">Sending...</span>
-                  </div>
-                ) : (
-                  <button
-                    onClick={handleResend}
-                    className="text-sm text-deepBlue-600 font-semibold hover:underline"
-                  >
-                    Resend Code
-                  </button>
-                )}
-              </div>
-
-              {/* Progress Bar */}
-              <div className="h-1 bg-white/30 rounded-full overflow-hidden">
-                <div className="h-full bg-deepBlue-600 rounded-full" style={{ width: '66%' }} />
-              </div>
-            </div>
-          </div>
-
-          {/* Verify Button */}
-          <div className="pt-6 max-w-md mx-auto w-full">
-            <button
-              onClick={handleVerify}
-              disabled={!isOtpComplete || isLoading}
-              className={`w-full bg-deepBlue-600 text-white font-semibold py-5 px-6 rounded-xl transition duration-200 flex items-center justify-between ${
-                !isOtpComplete || isLoading ? 'opacity-50 cursor-not-allowed' : 'hover:bg-deepBlue-700'
-              }`}
-            >
-              <span className="text-lg">
-                {isLoading ? 'Verifying...' : 'Verify & Continue'}
-              </span>
-              {isLoading ? (
-                <LoadingSpinner size="sm" />
-              ) : (
-                <span className="text-2xl">→</span>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <AuthFrame
+      title="Verify your email" subtitle={isSending ? 'Step 2 of 4: Sending a code' : `Step 2 of 4: Enter the code sent to ${maskedEmail}`} icon={Mail} step={2} steps={4}
+      onBack={() => navigate('/auth/signup')} onSubmit={(e) => { e.preventDefault(); handleVerify(); }}
+      footer={<ActionButton type="submit" busy={isLoading} disabled={!isOtpComplete || isSending}>{isLoading ? 'Verifying' : 'Continue'}</ActionButton>}
+    >
+      <Notice tone="warn"><strong className="font-medium">Check your spam folder.</strong> Our code emails often land in Spam or Promotions.</Notice>
+      <CodeBoxes digits={otp} onDigit={handleOtpChange} onKey={handleKeyDown} refs={inputRefs} disabled={isLoading || isSending} />
+      <p className="text-center text-ink-soft" role="status">
+        {isSending ? 'Sending the code' : isResending ? 'Sending a new code' : canResend ? <TextLink onClick={handleResend}>Send a new code</TextLink> : `You can ask for a new code in ${formatTime(timer)}`}
+      </p>
+    </AuthFrame>
   );
 };
 

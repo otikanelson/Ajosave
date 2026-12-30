@@ -1,8 +1,8 @@
 import React from 'react'
 
-/** Underlined tabs. tabs: [{ id, label }] */
+/** Filter tabs, tiles like the ones in the navigation. tabs: [{ id, label }] */
 const Tabs = ({ tabs, value, onChange, label }) => (
-  <div role="tablist" aria-label={label} className="flex gap-6 border-b border-line overflow-x-auto scrollbar-hide">
+  <div role="tablist" aria-label={label} className="flex gap-2 overflow-x-auto scrollbar-hide py-1 -my-1 px-0.5 -mx-0.5">
     {tabs.map((tab) => {
       const active = tab.id === value
       return (
@@ -12,8 +12,8 @@ const Tabs = ({ tabs, value, onChange, label }) => (
           role="tab"
           aria-selected={active}
           onClick={() => onChange(tab.id)}
-          className={`h-11 border-y-2 border-t-transparent text-[15px] font-semibold whitespace-nowrap transition-colors focus-visible:-outline-offset-2 ${
-            active ? 'border-b-primary-600 text-ink' : 'border-b-transparent text-ink-soft hover:text-ink'
+          className={`h-10 px-3.5 rounded-[10px] text-[13px] font-medium whitespace-nowrap transition-colors ${
+            active ? 'bg-primary-600 text-white' : 'bg-wash text-ink hover:bg-primary-100'
           }`}
         >
           {tab.label}

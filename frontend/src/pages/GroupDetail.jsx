@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'react-router-dom'
-import { RefreshCw } from 'lucide-react'
+import { CreditCard, MessageSquare, RefreshCw } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import groupService from '../services/groupServices'
 import { api } from '../services/api'
@@ -13,12 +13,12 @@ import { PageSkeleton, RowsSkeleton, ErrorState } from '../components/ui/States'
 import { RotationCard } from '../components/groups/Rotation'
 import InviteCode from '../components/groups/InviteCode'
 import TransactionList from '../components/Wallet/TransactionList'
-import { naira, shortDate, frequencyText, payoutOrderText, plural, txLabel } from '../utils/format'
+import { naira, shortDate, frequencyText, payoutOrderText, plural } from '../utils/format'
 import { groupStage, isMyTurn, myStanding, openSeats, potSize } from '../utils/rotation'
 
 const MEMBER_STATUS = {
   completed: { text: 'Collected', tone: 'text-good' },
-  current: { text: 'Collecting this round', tone: 'text-primary-700' },
+  current: { text: 'Collecting this round', tone: 'text-primary-600' },
   pending: { text: 'Waiting', tone: 'text-ink-soft' },
   missed: { text: 'Missed', tone: 'text-bad' },
 }
@@ -27,9 +27,9 @@ const MemberRow = ({ member, index, isMe, started }) => {
   const status = MEMBER_STATUS[member.status] || MEMBER_STATUS.pending
   return (
     <li className="flex items-baseline gap-4 py-3.5 border-b border-line">
-      <span className="w-6 text-ink-soft font-semibold flex-shrink-0">{index + 1}</span>
+      <span className="w-6 text-ink-soft font-medium flex-shrink-0">{index + 1}</span>
       <div className="flex-1 min-w-0">
-        <p className="font-semibold text-ink break-words">
+        <p className="font-medium text-ink break-words">
           {member.name}
           {isMe && <span className="text-ink-soft font-normal"> (you)</span>}
         </p>
@@ -38,10 +38,10 @@ const MemberRow = ({ member, index, isMe, started }) => {
         </p>
       </div>
       <div className="text-right">
-        {started && <p className={`font-semibold ${status.tone}`}>{status.text}</p>}
+        {started && <p className={`font-medium ${status.tone}`}>{status.text}</p>}
         <p className="text-sm text-ink-soft">
           {plural(member.contributionsMade, 'contribution')}
-          {member.missedContributions > 0 && <span className="text-bad font-semibold">, {member.missedContributions} missed</span>}
+          {member.missedContributions > 0 && <span className="text-bad font-medium">, {member.missedContributions} missed</span>}
         </p>
       </div>
     </li>
@@ -114,12 +114,6 @@ const GroupDetail = () => {
   const pot = potSize(group)
   const standing = myStanding(group, user)
 
-  // Who a transaction belongs to, when the API includes it
-  const txTitle = (tx) => {
-    const name = tx.userId?.firstName && `${tx.userId.firstName} ${tx.userId.lastName || ''}`.trim()
-    return name ? `${txLabel(tx.type)}, ${name}` : tx.description || txLabel(tx.type)
-  }
-
   return (
     <Page>
       <PageHeader
@@ -128,8 +122,8 @@ const GroupDetail = () => {
         subtitle={group.description}
         actions={
           <>
-            <Button to={`/groups/${id}/chat`} variant="secondary">Open chat</Button>
-            {myTurn && <Button to="/payment">Pay or collect</Button>}
+            <Button to={`/groups/${id}/chat`} size="sm" variant="secondary" icon={MessageSquare}>Open chat</Button>
+            {myTurn && <Button to="/payment" size="sm" icon={CreditCard}>Pay or collect</Button>}
           </>
         }
       />
@@ -139,8 +133,8 @@ const GroupDetail = () => {
           <>
             <section aria-label="Rotation">
               <div className="flex flex-wrap items-center justify-between gap-x-6 min-h-9 mb-1">
-                <h2 className="text-[17px] font-bold text-ink">{groupStage(group)}</h2>
-                {standing && <p className={myTurn ? 'font-semibold text-primary-700' : 'text-ink-soft'}>{standing}</p>}
+                <h2 className="text-base font-semibold text-ink">{groupStage(group)}</h2>
+                {standing && <p className={myTurn ? 'font-medium text-primary-600' : 'text-ink-soft'}>{standing}</p>}
               </div>
               <RotationCard group={group} user={user} />
             </section>
@@ -164,7 +158,7 @@ const GroupDetail = () => {
               </div>
 
               {activeTab === 'members' && (
-                <ul>
+                <ul className="mt-1">
                   {group.membersList.map((member, index) => (
                     <MemberRow
                       key={member.userId?._id || member.userId}
@@ -180,12 +174,12 @@ const GroupDetail = () => {
               {activeTab === 'history' && (
                 loadingTx ? <div className="-mt-px"><RowsSkeleton /></div>
                 : txError ? (
-                  <p className="py-5 text-bad">{txError} <TextLink onClick={fetchTransactions} className="ml-1 text-[15px]">Try again</TextLink></p>
+                  <p className="py-5 text-bad">{txError} <TextLink onClick={fetchTransactions} className="ml-1 text-sm">Try again</TextLink></p>
                 )
                 : transactions.length === 0 ? (
                   <p className="py-5 text-ink-soft">No payments yet. Contributions and payouts for this group will show here.</p>
                 )
-                : <TransactionList transactions={transactions} byMonth titleFor={txTitle} />
+                : <div className="mt-3"><TransactionList transactions={transactions} people /></div>
               )}
             </section>
           </>
@@ -193,7 +187,7 @@ const GroupDetail = () => {
         side={
           <>
             {seats > 0 && ['active', 'pending'].includes(group.status) && (
-              <Section title="Invite members">
+              <Section title="Invite members" action={<TextLink to={`/groups/${id}/invite`}>Invite someone</TextLink>}>
                 <p className="mb-3 text-ink-soft">{plural(seats, 'place')} left. Share this code with people you trust.</p>
                 <InviteCode group={group} />
               </Section>
