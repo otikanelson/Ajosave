@@ -8,6 +8,9 @@ import { api } from '../services/api'
 import walletService from '../services/walletServices'
 import Button, { ActionButton } from '../components/ui/Button'
 import BalanceCard from '../components/Wallet/BalanceCard'
+import UnconfirmedPayment from '../components/Wallet/UnconfirmedPayment'
+import { useToast } from '../components/common/Toast'
+import { useCardPayment } from '../hooks/useCardPayment'
 import { RadioList } from '../components/ui/Input'
 import { Page, PageHeader, Section, Split, Facts, TextLink } from '../components/ui/Page'
 import { PageSkeleton, ErrorState, EmptyState, Notice } from '../components/ui/States'
@@ -27,6 +30,8 @@ const Payment = () => {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState(null)
   const [successData, setSuccessData] = useState(null)
+  const toast = useToast()
+  const card = useCardPayment(user, selectedGroup?._id)
 
   useEffect(() => {
     fetchData()
@@ -111,40 +116,45 @@ const Payment = () => {
 
   const initiateCardPayment = () => {
     if (!selectedGroup || !user) return
-    setProcessing(true)
+    card.setBusy(true)
+    card.setProblem(null)
     setError(null)
-    const reference = `AJO-${Date.now()}-${Math.floor(Math.random() * 10000)}`
+    const amount = selectedGroup.contributionAmount
+    const ref = `AJO-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+    let paid = false
     const handler = window.PaystackPop.setup({
       key: import.meta.env.VITE_PAYSTACK_PUBLIC_KEY || '',
       email: user.email,
-      amount: selectedGroup.contributionAmount * 100,
+      amount: Math.round(amount * 100),
       currency: 'NGN',
-      ref: reference,
-      onClose: () => { setProcessing(false) },
-      callback: (response) => { verifyCardPayment(response.reference) }
+      ref,
+      // Closing after a payment must not interrupt the check that is running
+      onClose: () => { if (!paid) card.setBusy(false) },
+      callback: (response) => { paid = true; confirmCardPayment({ reference: response.reference || ref, amount }) }
     })
     handler.openIframe()
   }
 
-  const verifyCardPayment = async (reference) => {
-    try {
-      setProcessing(true)
-      const response = await api.post('/transactions/contribution', {
-        groupId: selectedGroup._id,
-        reference,
-        amount: selectedGroup.contributionAmount
-      })
-      setSuccessData({
-        transaction: response.data.transaction,
-        updatedWallet: response.data.wallet,
-        updatedGroup: response.data.group
-      })
-      setPaymentStep('paymentSuccess')
-    } catch (err) {
-      setError(err.message || 'Payment verification failed')
-    } finally {
-      setProcessing(false)
-    }
+  const confirmCardPayment = async (payment) => {
+    const response = await card.confirm(payment, (reference) => api.post('/transactions/contribution', {
+      groupId: selectedGroup._id,
+      reference,
+      amount: payment.amount
+    }))
+    if (!response) return
+    setSuccessData({
+      transaction: response.data.transaction,
+      updatedWallet: response.data.wallet,
+      updatedGroup: response.data.group
+    })
+    setPaymentStep('paymentSuccess')
+  }
+
+  // For a payment the group can't take, for example because the turn moved on in the meantime
+  const moveToWallet = async (payment) => {
+    if (!await card.confirm(payment, walletService.verifyFunding)) return
+    toast.success(`${naira(payment.amount)} added to your wallet`)
+    await fetchData()
   }
 
   const handlePay = () => {
@@ -159,7 +169,8 @@ const Payment = () => {
   const contributionAmount = selectedGroup?.contributionAmount ?? 0
   const hasEnoughBalance = availableBalance >= contributionAmount
   const myTurn = selectedGroup ? isMyTurn(selectedGroup) : true
-  const canPay = !!selectedGroup && !processing && myTurn &&
+  const paying = processing || card.busy
+  const canPay = !!selectedGroup && !paying && !card.waiting && myTurn &&
     (paymentMethod === 'wallet' ? hasEnoughBalance : true)
 
   if (loading && groups.length === 0) return <PageSkeleton label="Loading payment options" />
@@ -252,12 +263,18 @@ const Payment = () => {
     return (
       <Page form>
         <PageHeader
-          back={{ label: 'Pay', onClick: () => setPaymentStep('selectGroup'), disabled: processing }}
+          back={{ label: 'Pay', onClick: () => setPaymentStep('selectGroup'), disabled: paying }}
           title={`Pay ${naira(contributionAmount)}`} subtitle={`Your contribution to ${selectedGroup?.name}`}
         />
         <div className="mx-auto max-w-lg">
           <div className="space-y-6">
-            {error && <Notice>{error}</Notice>}
+            {card.waiting && (
+              <UnconfirmedPayment
+                card={card} goesTo={selectedGroup.name} onCheck={() => confirmCardPayment(card.waiting)}
+                other={{ label: 'Add it to my wallet instead', onClick: () => moveToWallet(card.waiting) }}
+              />
+            )}
+            {!card.waiting && (error || card.problem) && <Notice>{error || card.problem.text}</Notice>}
             {!myTurn && <Notice tone="warn">It’s not your turn to contribute to this group yet.</Notice>}
 
             <RadioList
@@ -286,8 +303,8 @@ const Payment = () => {
             )}
 
             <div className="space-y-2">
-              <ActionButton onClick={handlePay} disabled={!canPay && !processing} busy={processing}>
-                {processing ? 'Paying' : `Pay ${naira(contributionAmount)}`}
+              <ActionButton onClick={handlePay} disabled={!canPay && !paying} busy={paying}>
+                {paying ? 'Paying' : `Pay ${naira(contributionAmount)}`}
               </ActionButton>
               {paymentMethod === 'wallet' && !hasEnoughBalance && <Button block to="/wallet?open=add" variant="secondary">Add money</Button>}
             </div>

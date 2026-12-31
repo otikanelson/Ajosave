@@ -10,7 +10,7 @@ const { AppError } = require('../middlewares/errorHandler');
  */
 const VERIFY_URL = 'https://api.paystack.co/transaction/verify/';
 const UNDER_WAY = ['pending', 'ongoing', 'processing', 'queued'];
-const CANNOT_CHECK = 'AjoSave can’t check card payments right now, so this one is not in your wallet yet.';
+const CANNOT_CHECK = 'AjoSave can’t check card payments right now.';
 
 const secretKey = () => (process.env.PAYSTACK_SECRET_KEY || '').trim();
 
@@ -68,7 +68,7 @@ const verifyPayment = async (reference) => {
     throw new AppError('This payment did not go through, so nothing was added.', 402, 'PAYMENT_FAILED');
   }
   if (payment.currency !== 'NGN') {
-    throw fail('Only naira payments can be added to a wallet.', 400, 'PAYMENT_CURRENCY', `${reference} was paid in ${payment.currency}`);
+    throw fail('AjoSave only takes payments in naira.', 400, 'PAYMENT_CURRENCY', `${reference} was paid in ${payment.currency}`);
   }
   return { amount: payment.amount / 100, email: String(payment.customer?.email || '').toLowerCase() };
 };

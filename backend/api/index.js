@@ -18,6 +18,7 @@ const languageRoutes = require('../src/routes/languageRoutes');
 const notificationRoutes = require('../src/routes/notificationRoutes');
 const chatRoutes = require('../src/routes/chatRoutes');
 const { ensureOptionalIdentityIndexes } = require('../src/services/ensureIndexes');
+const { ensureDatabaseRules, outdatedDatabaseRules } = require('../src/services/ensureDatabaseRules');
 const { paystackKeyKind } = require('../src/services/paystack');
 
 let isConnected = false;
@@ -40,6 +41,7 @@ app.get(['/', '/api/health'], (req, res) => {
     connectionError: connectionError || null,
     mongoUriSet: !!process.env.MONGO_URI,
     paystackKey: paystackKeyKind(),
+    outdatedDatabaseRules: outdatedDatabaseRules(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -73,6 +75,7 @@ const connectOnce = async () => {
     isConnected = true;
     console.log('✅ MongoDB connected');
     await ensureOptionalIdentityIndexes();
+    await ensureDatabaseRules();
   } catch (err) {
     connectionError = err.message;
     console.error('❌ MongoDB connection failed:', err.message);

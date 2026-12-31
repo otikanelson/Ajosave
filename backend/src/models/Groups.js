@@ -172,6 +172,9 @@ const GroupSchema = new mongoose.Schema({
     }
   }],
 
+  // Paystack references already in the pot, so none is ever counted twice
+  cardReferences: { type: [String], default: undefined, select: false },
+
   // Timestamps
   createdAt: {
     type: Date,

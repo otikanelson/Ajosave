@@ -5,6 +5,7 @@ const Wallet = require('../models/Wallets');
 const Group = require('../models/Groups');
 const mongoose = require('mongoose');
 const groupEvents = require('../services/groupEvents');
+const { recordCardPayment, ignoreDuplicate } = require('../services/cardPayments');
 const { asyncErrorHandler, ValidationError, NotFoundError } = require('../middlewares/errorHandler');
 
 /**
@@ -58,130 +59,61 @@ const getTransactions = asyncErrorHandler(async (req, res) => {
 
 /**
  * Create Contribution Transaction Handler
- * 
+ *
  * @route   POST /api/transactions/contribution
- * @desc    Process a contribution payment (after Paystack verification)
+ * @desc    Pay a group contribution by card, once Paystack confirms the payment. Safe to call again.
  * @access  Private
  */
 const createContribution = asyncErrorHandler(async (req, res) => {
   const userId = req.user._id;
-  const { groupId, reference, amount } = req.body;
+  const { groupId, reference } = req.body;
+  if (!reference) throw new ValidationError('Payment reference is required');
 
-  console.log(`💰 Processing contribution:`, { userId, groupId, amount, reference });
-
-  try {
-    // 1. Verify group exists and user is a member
-    const group = await Group.findById(groupId);
-    if (!group) {
-      throw new NotFoundError('Group not found');
-    }
-
-    if (!group.members.includes(userId)) {
-      throw new ValidationError('You are not a member of this group');
-    }
-
-    // 2. Verify amount matches group contribution (use tolerance for float comparison)
-    if (Math.abs(Number(amount) - group.contributionAmount) > 0.01) {
-      throw new ValidationError(`Amount does not match group contribution amount. Expected: ${group.contributionAmount}, Got: ${amount}`);
-    }
-
-    // 3. Check for duplicate transaction (same reference)
-    const existingTxn = await Transaction.findOne({ 
-      'metadata.paystack_reference': reference 
-    });
-    
-    if (existingTxn) {
-      console.warn('⚠️ Duplicate transaction detected:', reference);
-      return res.status(200).json({
-        success: true,
-        message: 'Transaction already processed',
-        data: {
-          transaction: existingTxn
-        }
-      });
-    }
-
-    // 4. Get user's wallet
-    let wallet = await Wallet.findOne({ userId });
-    if (!wallet) {
-      console.log('💰 Creating wallet for user:', userId);
-      wallet = new Wallet({
-        userId,
-        totalBalance: 0,
-        availableBalance: 0,
-        lockedBalance: 0
-      });
-      await wallet.save();
-    }
-
-    // 5. Generate unique transaction ID
-    const transactionId = Transaction.generateTransactionId();
-
-    // 6. Create transaction record
-    const transaction = new Transaction({
-      userId,
-      groupId,
-      transactionId,
-      type: 'contribution',
-      amount,
-      status: 'completed',
-      description: `Contribution to ${group.name}`,
-      paymentMethod: 'card',
-      metadata: {
-        paystack_reference: reference,
-        group_name: group.name,
-        frequency: group.frequency
-      },
-      completedAt: new Date()
-    });
-
-    await transaction.save();
-    console.log('✅ Transaction created:', transactionId);
-
-    // 7. Update wallet
-    wallet.totalContributions += amount;
-    await wallet.save();
-    console.log('✅ Wallet updated - Total contributions:', wallet.totalContributions);
-
-    // 8. Update group pool
-    group.totalPool += amount;
-    
-    // 9. Update member's contribution count in membersList
-    const memberIndex = group.membersList.findIndex(
-      m => m.userId.toString() === userId.toString()
-    );
-    
-    if (memberIndex !== -1) {
-      group.membersList[memberIndex].contributionsMade += 1;
-      console.log(`✅ Member contribution count updated: ${group.membersList[memberIndex].contributionsMade}`);
-    }
-
-    await group.save();
-    console.log('✅ Group updated - Total pool:', group.totalPool);
-    await groupEvents.onContribution(group, userId, transaction);
-
-    // 10. Return success response
-    res.status(201).json({
-      success: true,
-      message: 'Contribution processed successfully',
-      data: {
-        transaction,
-        wallet: {
-          totalContributions: wallet.totalContributions,
-          availableBalance: wallet.availableBalance
-        },
-        group: {
-          totalPool: group.totalPool,
-          name: group.name
-        }
-      },
-      timestamp: new Date().toISOString()
-    });
-
-  } catch (error) {
-    console.error(`❌ Contribution processing failed:`, error.message);
-    throw error;
+  let group = await Group.findById(groupId);
+  if (!group) throw new NotFoundError('Group not found');
+  if (!group.members.some((m) => m.equals(userId))) {
+    throw new ValidationError('You are not a member of this group');
   }
+
+  const { transaction, isNew } = await recordCardPayment({
+    user: req.user,
+    reference,
+    type: 'contribution',
+    expected: group.contributionAmount, // from the group, never from the app
+    details: {
+      groupId: group._id,
+      description: `Contribution to ${group.name}`,
+      metadata: { paystack_reference: reference, group_name: group.name, frequency: group.frequency }
+    },
+    apply: async (amount) => {
+      // Each of these counts the money and notes the reference in a single database write
+      await Group.updateOne(
+        { _id: group._id, cardReferences: { $ne: reference } },
+        { $inc: { totalPool: amount, 'membersList.$[payer].contributionsMade': 1 }, $push: { cardReferences: reference } },
+        { arrayFilters: [{ 'payer.userId': userId }] }
+      );
+      if (!await Wallet.exists({ userId })) await Wallet.create({ userId }).catch(ignoreDuplicate('userId'));
+      await Wallet.updateOne(
+        { userId, fundingReferences: { $ne: reference } },
+        { $inc: { totalContributions: amount }, $push: { fundingReferences: reference } }
+      );
+    }
+  });
+
+  group = await Group.findById(groupId);
+  if (isNew) await groupEvents.onContribution(group, userId, transaction);
+
+  const wallet = await Wallet.findOne({ userId });
+  res.status(isNew ? 201 : 200).json({
+    success: true,
+    message: 'Contribution processed successfully',
+    data: {
+      transaction,
+      wallet: { totalContributions: wallet?.totalContributions ?? 0, availableBalance: wallet?.availableBalance ?? 0 },
+      group: { totalPool: group.totalPool, name: group.name }
+    },
+    timestamp: new Date().toISOString()
+  });
 });
 
 /**

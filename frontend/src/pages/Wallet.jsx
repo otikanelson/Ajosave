@@ -10,6 +10,8 @@ import { api } from '../services/api'
 import BankAccountModal from '../components/Wallet/BankAccountModal'
 import TransactionList from '../components/Wallet/TransactionList'
 import BalanceCard from '../components/Wallet/BalanceCard'
+import UnconfirmedPayment from '../components/Wallet/UnconfirmedPayment'
+import { useCardPayment } from '../hooks/useCardPayment'
 import Button, { ActionButton } from '../components/ui/Button'
 import Input, { Select, RadioList } from '../components/ui/Input'
 import Modal from '../components/ui/Modal'
@@ -27,13 +29,6 @@ const FILTERS = [
   { id: 'payout', label: 'Payouts' },
   { id: 'withdrawal', label: 'Withdrawals' },
 ]
-
-// A payment Paystack took but our server has not confirmed. Kept in the browser so a
-// reload does not lose the reference.
-const UNCONFIRMED = 'ajosave.unconfirmedPayment'
-const readUnconfirmed = () => {
-  try { return JSON.parse(localStorage.getItem(UNCONFIRMED)) } catch { return null }
-}
 
 const bankOption = (acc) => `${acc.bankName}, ending ${acc.accountNumber.slice(-4)}`
 
@@ -71,10 +66,8 @@ export default function Wallet() {
   const [autoWithdrawalError, setAutoWithdrawalError] = useState(null)
 
   const [fundAmount, setFundAmount] = useState('')
-  const [funding, setFunding] = useState(false)
+  const card = useCardPayment(user)
   const [fundError, setFundError] = useState(null)
-  const [unconfirmed, setUnconfirmed] = useState(readUnconfirmed)
-  const [unconfirmedReason, setUnconfirmedReason] = useState(null)
 
   const [lockForm, setLockForm] = useState({ amount: '', label: '', releaseType: 'manual', releaseDate: '' })
   const [lockError, setLockError] = useState(null)
@@ -189,52 +182,33 @@ export default function Wallet() {
     }
   }
 
-  const forgetPayment = () => {
-    setUnconfirmed(null)
-    setUnconfirmedReason(null)
-    localStorage.removeItem(UNCONFIRMED)
-  }
-
-  const confirmFunding = async (payment) => {
-    setFunding(true)
-    localStorage.setItem(UNCONFIRMED, JSON.stringify(payment))
-    try {
-      await walletService.verifyFunding(payment.reference)
-      forgetPayment()
-      setFundAmount('')
-      await loadAll()
-      toast.success(`${naira(payment.amount)} added to your wallet`)
-    } catch (err) {
-      // Paystack says no money was taken, so there is nothing left to wait for
-      if (err.code === 'PAYMENT_FAILED') {
-        forgetPayment()
-        toast.error(err.message)
-      } else {
-        setUnconfirmed(payment)
-        setUnconfirmedReason({ text: err.message, code: err.code })
-      }
-    } finally {
-      setFunding(false)
-    }
-  }
-
   // ── Fund wallet ─────────────────────────────────────────────────────────────
+  const confirmFunding = async (payment) => {
+    if (!await card.confirm(payment, walletService.verifyFunding)) return
+    setFundAmount('')
+    await loadAll()
+    toast.success(`${naira(payment.amount)} added to your wallet`)
+  }
+
   const handleFundWallet = () => {
     const amount = parseFloat(fundAmount)
     if (!amount || amount < 100) { setFundError('Minimum amount is ₦100'); return }
     if (!user?.email) { setFundError('User email not found'); return }
     setFundError(null)
     setShowFundModal(false)
-    setFunding(true)
+    card.setBusy(true)
+    card.setProblem(null)
     const ref = `FUND-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+    let paid = false
     const handler = window.PaystackPop.setup({
       key: PAYSTACK_KEY,
       email: user.email,
       amount: Math.round(amount * 100),
       currency: 'NGN',
       ref,
-      onClose: () => { setFunding(false) },
-      callback: (response) => { confirmFunding({ userId: user._id, reference: response.reference || ref, amount }) }
+      // Closing after a payment must not interrupt the check that is running
+      onClose: () => { if (!paid) card.setBusy(false) },
+      callback: (response) => { paid = true; confirmFunding({ reference: response.reference || ref, amount }) }
     })
     handler.openIframe()
   }
@@ -300,26 +274,21 @@ export default function Wallet() {
                 <Tiles
                   className="[&>*]:h-full"
                   items={[
-                    { icon: Plus, label: 'Add money', onClick: () => setShowFundModal(true), disabled: funding },
+                    { icon: Plus, label: 'Add money', onClick: () => setShowFundModal(true), disabled: card.busy },
                     { icon: Landmark, label: 'Withdraw money', onClick: () => setShowWithdrawModal(true) },
                     { icon: Lock, label: 'Lock money', onClick: () => setShowLockModal(true) },
                   ]}
                 />
               </div>
-              {funding && <p className="mt-3 text-ink-soft" role="status">Waiting for your payment</p>}
-              {unconfirmed && unconfirmed.userId === user?._id && !funding && (
+              {card.busy && !card.waiting && <p className="mt-3 text-ink-soft" role="status">Waiting for your payment</p>}
+              {card.waiting ? (
                 <div className="mt-3">
-                  <Notice tone="warn">
-                    <p className="font-semibold">{naira(unconfirmed.amount)} paid, but not in your wallet yet</p>
-                    <p className="mt-0.5">{unconfirmedReason?.text || 'Waiting for Paystack to confirm this payment.'} If your bank was charged, don’t pay again.</p>
-                    <p className="mt-1 break-words">Reference {unconfirmed.reference}{unconfirmedReason?.code && `, problem ${unconfirmedReason.code}`}</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button size="sm" onClick={() => confirmFunding(unconfirmed)}>Check again</Button>
-                      <Button size="sm" variant="quiet" onClick={forgetPayment}>Remove this message</Button>
-                    </div>
-                  </Notice>
+                  <UnconfirmedPayment
+                    card={card} goesTo="your wallet" onCheck={() => confirmFunding(card.waiting)}
+                    other={{ label: 'Remove this message', onClick: card.forget }}
+                  />
                 </div>
-              )}
+              ) : card.problem && <div className="mt-3"><Notice>{card.problem.text}</Notice></div>}
               <Stats className="mt-5" items={[
                 ['Total balance', naira(walletData?.totalBalance)],
                 ['Locked', naira(walletData?.lockedBalance)],

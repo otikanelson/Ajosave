@@ -265,8 +265,11 @@ const globalErrorHandler = (error, req, res, next) => {
   } else if (error.name === 'CastError') {
     processedError = new ValidationError('Invalid ID format');
   } else if (!error.isOperational) {
-    // For unexpected errors, create a generic server error
-    processedError = new AppError('Something went wrong!', 500, 'INTERNAL_SERVER_ERROR');
+    // The person only sees a general message, so write the real cause in the log first
+    console.error('🚨 UNEXPECTED ERROR:', error.stack || error);
+    processedError = error.code === 121
+      ? new AppError('AjoSave could not save this. Please tell support.', 500, 'DATABASE_RULE') // see services/ensureDatabaseRules.js
+      : new AppError('Something went wrong!', 500, 'INTERNAL_SERVER_ERROR');
   }
   
   // Set default status code if not set

@@ -2,9 +2,8 @@ const Wallet = require('../models/Wallets');
 const Transaction = require('../models/Transactions');
 const axios = require('axios');
 const { notify } = require('../services/notificationService');
-const { verifyPayment } = require('../services/paystack');
+const { recordCardPayment, ignoreDuplicate } = require('../services/cardPayments');
 const {
-  AppError,
   NotFoundError,
   ValidationError,
   asyncErrorHandler
@@ -339,46 +338,6 @@ const initializeFunding = asyncErrorHandler(async (req, res) => {
 });
 
 /**
- * Puts a confirmed payment into the wallet, once, however often it is called.
- *
- * The app, the website and a second tap can all ask about the same payment at
- * the same moment, and the server can stop halfway. Each step below does nothing
- * when it has already been done, so asking again is always safe.
- *
- * @returns {Promise<boolean>} true for the one call that finished it
- */
-const creditFunding = async ({ userId, reference, amount }) => {
-  const ignoreDuplicate = (error) => { if (error.code !== 11000) throw error; };
-  const transactionId = `PSK-${reference}`.toUpperCase();
-
-  // transactionId is unique, so one payment can only ever have one record
-  await Transaction.create({
-    userId,
-    transactionId,
-    type: 'fund_wallet',
-    amount,
-    status: 'pending',
-    description: 'Wallet funded via Paystack',
-    paymentMethod: 'card',
-    paymentDetails: { processorReference: reference }
-  }).catch(ignoreDuplicate);
-
-  if (!await Wallet.exists({ userId })) await Wallet.create({ userId }).catch(ignoreDuplicate);
-
-  // Adding the money and noting the reference is a single database write
-  await Wallet.updateOne(
-    { userId, fundingReferences: { $ne: reference } },
-    { $inc: { availableBalance: amount, totalBalance: amount }, $push: { fundingReferences: reference } }
-  );
-
-  const finished = await Transaction.updateOne(
-    { transactionId, status: 'pending' },
-    { $set: { status: 'completed', completedAt: new Date() } }
-  );
-  return finished.modifiedCount === 1;
-};
-
-/**
  * Verify Wallet Funding via Paystack
  *
  * @route   POST /api/wallets/fund/verify
@@ -388,34 +347,31 @@ const creditFunding = async ({ userId, reference, amount }) => {
 const verifyFunding = asyncErrorHandler(async (req, res) => {
   const userId = req.user._id;
   const { reference } = req.body;
-
   if (!reference) throw new ValidationError('Payment reference is required');
 
-  const find = () => Transaction.findOne({ userId, type: 'fund_wallet', 'paymentDetails.processorReference': reference });
-  let transaction = await find();
-
-  if (transaction?.status !== 'completed') {
-    const { amount, email } = await verifyPayment(reference);
-
-    if (email !== String(req.user.email).toLowerCase()) {
-      throw new AppError('This payment was made with a different email address.', 403, 'PAYMENT_NOT_YOURS');
+  const { transaction, isNew } = await recordCardPayment({
+    user: req.user,
+    reference,
+    type: 'fund_wallet',
+    details: { description: 'Wallet funded via Paystack' },
+    apply: async (amount) => {
+      if (!await Wallet.exists({ userId })) await Wallet.create({ userId }).catch(ignoreDuplicate('userId'));
+      // Adding the money and noting the reference is a single database write
+      await Wallet.updateOne(
+        { userId, fundingReferences: { $ne: reference } },
+        { $inc: { availableBalance: amount, totalBalance: amount }, $push: { fundingReferences: reference } }
+      );
     }
-    if (await Transaction.exists({ 'metadata.paystack_reference': reference })) {
-      throw new AppError('This payment has already been used for a group contribution.', 409, 'PAYMENT_ALREADY_USED');
-    }
+  });
 
-    const justFinished = await creditFunding({ userId, reference, amount });
-    transaction = await find();
-
-    if (justFinished) {
-      await notify({
-        userIds: [userId],
-        category: 'payments',
-        type: 'wallet_funded',
-        title: `₦${amount.toLocaleString()} added to your wallet`,
-        data: { screen: 'transaction', transactionId: String(transaction._id) }
-      });
-    }
+  if (isNew) {
+    await notify({
+      userIds: [userId],
+      category: 'payments',
+      type: 'wallet_funded',
+      title: `₦${transaction.amount.toLocaleString()} added to your wallet`,
+      data: { screen: 'transaction', transactionId: String(transaction._id) }
+    });
   }
 
   const wallet = await Wallet.findOne({ userId });

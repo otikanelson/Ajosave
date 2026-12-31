@@ -73,7 +73,7 @@ const WalletSchema = new mongoose.Schema({
     }
   },
 
-  // Paystack references already added to this wallet, so none is ever added twice
+  // Paystack references already counted in this wallet, so none is ever counted twice
   fundingReferences: { type: [String], default: undefined, select: false },
 
   linkedBankAccounts: [{

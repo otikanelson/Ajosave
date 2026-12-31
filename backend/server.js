@@ -39,6 +39,7 @@ const adminExportRoutes = require('./src/routes/adminExportRoutes');
 const { startLockReleaseCron } = require('./src/services/lockReleaseCron');
 const { startReminderCron } = require('./src/services/reminderService');
 const { ensureOptionalIdentityIndexes } = require('./src/services/ensureIndexes');
+const { ensureDatabaseRules } = require('./src/services/ensureDatabaseRules');
 const { initializeSettings } = require('./src/services/settingsInit');
 const initializeDatabase = async () => {
   try {
@@ -132,6 +133,7 @@ const startServer = async () => {
   try {
     await initializeDatabase();
     await ensureOptionalIdentityIndexes();
+    await ensureDatabaseRules();
     await initializeSettings();
     const app = createApp();
     
