@@ -18,6 +18,7 @@ const languageRoutes = require('../src/routes/languageRoutes');
 const notificationRoutes = require('../src/routes/notificationRoutes');
 const chatRoutes = require('../src/routes/chatRoutes');
 const { ensureOptionalIdentityIndexes } = require('../src/services/ensureIndexes');
+const { paystackKeyKind } = require('../src/services/paystack');
 
 let isConnected = false;
 let connectionError = null;
@@ -38,6 +39,7 @@ app.get(['/', '/api/health'], (req, res) => {
     database: isConnected ? 'connected' : 'disconnected',
     connectionError: connectionError || null,
     mongoUriSet: !!process.env.MONGO_URI,
+    paystackKey: paystackKeyKind(),
     timestamp: new Date().toISOString(),
   });
 });

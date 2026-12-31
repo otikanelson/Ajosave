@@ -28,6 +28,13 @@ const FILTERS = [
   { id: 'withdrawal', label: 'Withdrawals' },
 ]
 
+// A payment Paystack took but our server has not confirmed. Kept in the browser so a
+// reload does not lose the reference.
+const UNCONFIRMED = 'ajosave.unconfirmedPayment'
+const readUnconfirmed = () => {
+  try { return JSON.parse(localStorage.getItem(UNCONFIRMED)) } catch { return null }
+}
+
 const bankOption = (acc) => `${acc.bankName}, ending ${acc.accountNumber.slice(-4)}`
 
 export default function Wallet() {
@@ -66,6 +73,8 @@ export default function Wallet() {
   const [fundAmount, setFundAmount] = useState('')
   const [funding, setFunding] = useState(false)
   const [fundError, setFundError] = useState(null)
+  const [unconfirmed, setUnconfirmed] = useState(readUnconfirmed)
+  const [unconfirmedReason, setUnconfirmedReason] = useState(null)
 
   const [lockForm, setLockForm] = useState({ amount: '', label: '', releaseType: 'manual', releaseDate: '' })
   const [lockError, setLockError] = useState(null)
@@ -180,6 +189,35 @@ export default function Wallet() {
     }
   }
 
+  const forgetPayment = () => {
+    setUnconfirmed(null)
+    setUnconfirmedReason(null)
+    localStorage.removeItem(UNCONFIRMED)
+  }
+
+  const confirmFunding = async (payment) => {
+    setFunding(true)
+    localStorage.setItem(UNCONFIRMED, JSON.stringify(payment))
+    try {
+      await walletService.verifyFunding(payment.reference)
+      forgetPayment()
+      setFundAmount('')
+      await loadAll()
+      toast.success(`${naira(payment.amount)} added to your wallet`)
+    } catch (err) {
+      // Paystack says no money was taken, so there is nothing left to wait for
+      if (err.code === 'PAYMENT_FAILED') {
+        forgetPayment()
+        toast.error(err.message)
+      } else {
+        setUnconfirmed(payment)
+        setUnconfirmedReason({ text: err.message, code: err.code })
+      }
+    } finally {
+      setFunding(false)
+    }
+  }
+
   // ── Fund wallet ─────────────────────────────────────────────────────────────
   const handleFundWallet = () => {
     const amount = parseFloat(fundAmount)
@@ -196,17 +234,7 @@ export default function Wallet() {
       currency: 'NGN',
       ref,
       onClose: () => { setFunding(false) },
-      callback: async (response) => {
-        try {
-          await walletService.verifyFunding(response.reference || ref)
-          await loadAll()
-          setFundAmount('')
-        } catch (err) {
-          toast.error(err.message || 'Verification failed. Reference: ' + (response.reference || ref))
-        } finally {
-          setFunding(false)
-        }
-      }
+      callback: (response) => { confirmFunding({ userId: user._id, reference: response.reference || ref, amount }) }
     })
     handler.openIframe()
   }
@@ -279,6 +307,19 @@ export default function Wallet() {
                 />
               </div>
               {funding && <p className="mt-3 text-ink-soft" role="status">Waiting for your payment</p>}
+              {unconfirmed && unconfirmed.userId === user?._id && !funding && (
+                <div className="mt-3">
+                  <Notice tone="warn">
+                    <p className="font-semibold">{naira(unconfirmed.amount)} paid, but not in your wallet yet</p>
+                    <p className="mt-0.5">{unconfirmedReason?.text || 'Waiting for Paystack to confirm this payment.'} If your bank was charged, don’t pay again.</p>
+                    <p className="mt-1 break-words">Reference {unconfirmed.reference}{unconfirmedReason?.code && `, problem ${unconfirmedReason.code}`}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => confirmFunding(unconfirmed)}>Check again</Button>
+                      <Button size="sm" variant="quiet" onClick={forgetPayment}>Remove this message</Button>
+                    </div>
+                  </Notice>
+                </div>
+              )}
               <Stats className="mt-5" items={[
                 ['Total balance', naira(walletData?.totalBalance)],
                 ['Locked', naira(walletData?.lockedBalance)],

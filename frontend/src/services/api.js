@@ -30,11 +30,12 @@ console.log('🔗 Fallback API URL:', FALLBACK_API_URL);
  * Custom error class for API-related errors with additional context
  */
 class APIError extends Error {
-  constructor(message, statusCode, errors = null) {
+  constructor(message, statusCode, errors = null, code = '') {
     super(message);
     this.name = 'APIError';
     this.statusCode = statusCode;
     this.errors = errors; // Validation errors array
+    this.code = code; // The server's short name for the problem, such as PAYMENT_PENDING
   }
 }
 
@@ -102,7 +103,7 @@ const makeRequest = async (endpoint, options = {}) => {
       if (!response.ok) {
         const errorMessage = data.message || 'An error occurred';
         const validationErrors = data.errors || null;
-        throw new APIError(errorMessage, response.status, validationErrors);
+        throw new APIError(errorMessage, response.status, validationErrors, data.errorCode);
       }
       
       // Log success in development
