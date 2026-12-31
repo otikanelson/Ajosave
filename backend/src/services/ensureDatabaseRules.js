@@ -22,28 +22,34 @@ const isOutdated = {
   }
 };
 
-let outdated = [];
-/** For the health check: collections that still have an outdated rule. Should be empty. */
+let outdated = 'not checked yet';
+/** For the health check: collections that still have an outdated rule. Should be an empty list. */
 const outdatedDatabaseRules = () => outdated;
 
 const findOutdated = async (db) => {
-  const collections = await db.listCollections({ name: { $in: Object.keys(isOutdated) } }).toArray();
+  // Ask for every collection and pick here: free Atlas databases refuse a filter with a list of names
+  const collections = await db.listCollections().toArray();
   return collections
-    .filter(({ name, options }) => options?.validator?.$jsonSchema && isOutdated[name](options.validator.$jsonSchema))
+    .filter(({ name, options }) => isOutdated[name] && options?.validator?.$jsonSchema && isOutdated[name](options.validator.$jsonSchema))
     .map(({ name }) => name);
 };
 
 const ensureDatabaseRules = async () => {
   try {
     const { db } = mongoose.connection;
-    outdated = await findOutdated(db);
-    for (const name of outdated) {
-      await db.command({ collMod: name, validator: {} });
-      console.log(`✅ Removed the outdated database rule on ${name}`);
+    const found = await findOutdated(db);
+    for (const name of found) {
+      try {
+        await db.command({ collMod: name, validator: {} });
+        console.log(`✅ Removed the outdated database rule on ${name}`);
+      } catch (error) {
+        console.error(`⚠️ Could not remove the outdated database rule on ${name}:`, error.message);
+      }
     }
-    if (outdated.length) outdated = await findOutdated(db);
+    outdated = found.length ? await findOutdated(db) : [];
   } catch (error) {
-    console.error(`⚠️ Could not remove the outdated database rules (${outdated.join(', ')}):`, error.message);
+    outdated = 'could not check';
+    console.error('⚠️ Could not check for outdated database rules:', error.message);
   }
 };
 
